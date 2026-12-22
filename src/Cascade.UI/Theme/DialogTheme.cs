@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Dialog controls: backdrop, panel, typography, and transitions.
 /// </summary>
-public class DialogTheme
+public record DialogTheme
 {
     // ── Backdrop ──────────────────────────────────────────────────────
 

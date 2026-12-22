@@ -494,10 +494,50 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         return this;
     }
 
+    /// <summary>
+    /// Called with the row that is double-clicked, or that is current when Enter is pressed: to open or to
+    /// play it. A cell that can be edited keeps both for editing.
+    /// </summary>
+    public DataGrid<T> OnActivate(Action<T> onActivate)
+    {
+        ArgumentNullException.ThrowIfNull(onActivate);
+        onActivateHandler = onActivate;
+        return this;
+    }
+
+    private Action<T>? onActivateHandler;
+
+    bool ITabularDataNode.CanActivateRows => onActivateHandler is not null;
+
+    void ITabularDataNode.ActivateRow(int displayRow)
+    {
+        int row = MapRow(displayRow);
+        var items = Items.Value;
+        if ((uint)row < (uint)items.Count)
+        {
+            onActivateHandler?.Invoke(items[row]);
+        }
+    }
+
     internal Bindable<T?>? selectedBinding;
     internal Action<T>? onSelectHandler;
 
     // ── Appearance ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Lets columns keep the width they are given and scrolls sideways when they don't fit: with the
+    /// scrollbar along the bottom, a wheel that tilts, or Shift and the wheel. Only the columns on
+    /// screen are drawn. Without it columns that don't fit are made narrower until they do. Pinned
+    /// columns move with the others.
+    /// </summary>
+    public DataGrid<T> HorizontalScroll(bool enabled = true)
+    {
+        scrollsSideways = enabled;
+        return this;
+    }
+
+    private bool scrollsSideways;
+    private float maxScrollOffsetX;
 
     /// <summary>Sets fixed row height in logical pixels.</summary>
     public DataGrid<T> RowHeight(float height)
@@ -2838,11 +2878,22 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         get
         {
             float content = ((ITabularDataNode)this).TotalContentHeight;
-            return Math.Max(0, content - viewportHeight);
+            // The last row can be brought clear of the scrollbar along the bottom.
+            return Math.Max(0, content + (maxScrollOffsetX > 0f ? TabularScrollbar.HitWidth : 0f) - viewportHeight);
         }
     }
 
-    float ITabularDataNode.MaxScrollOffsetX => 0f;
+    float ITabularDataNode.MaxScrollOffsetX => maxScrollOffsetX;
+
+    bool ITabularDataNode.ScrollsSideways => scrollsSideways;
+
+    TabularScrollbar? ITabularDataNode.HorizontalScrollbar { get; set; }
+
+    void ITabularDataNode.SetColumnExtent(float content, float viewport)
+    {
+        maxScrollOffsetX = Math.Max(0f, content - viewport);
+        scrollOffsetX = Math.Min(scrollOffsetX, maxScrollOffsetX);
+    }
 
     float ITabularDataNode.ViewportHeight
     {

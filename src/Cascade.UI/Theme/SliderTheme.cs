@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Slider controls: track, thumb, state styles, ticks, and transitions.
 /// </summary>
-public class SliderTheme
+public record SliderTheme
 {
     // ── Track ─────────────────────────────────────────────────────────
 

@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Toast notifications: colors, sizing, position, and typography.
 /// </summary>
-public class ToastTheme
+public record ToastTheme
 {
     /// <summary>Toast background color.</summary>
     public required ColorValue Background { get; init; }

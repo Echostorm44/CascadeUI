@@ -6,7 +6,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for chart controls: color palette, axis styles, tooltip, transitions.
 /// </summary>
-public class ChartTheme
+public record ChartTheme
 {
     /// <summary>Color palette for chart series.</summary>
     public required ColorPalette Palette { get; init; }

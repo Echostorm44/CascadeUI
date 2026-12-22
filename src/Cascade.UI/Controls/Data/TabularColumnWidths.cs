@@ -60,6 +60,9 @@ internal static class TabularColumnWidths
     /// </summary>
     internal const float MinimumResizeWidth = 40f;
 
+    /// <summary>What a fill column without a <c>MinWidth</c> gets at least where columns scroll sideways, and so needn't vanish.</summary>
+    internal const float SmallestScrolledFill = 80f;
+
     /// <summary>
     /// Width for one column: a drag override wins, then an explicit width, otherwise the space
     /// left after the sized columns split evenly between the fill columns. The result is always
@@ -131,6 +134,11 @@ internal static class TabularColumnWidths
         }
 
         float share = fillCount > 0 ? remaining / fillCount : 0f;
+        if (node.ScrollsSideways)
+        {
+            share = Math.Max(share, SmallestScrolledFill);
+        }
+
         return Clamp(share, sizing);
     }
 

@@ -6,7 +6,7 @@ namespace Cascade.UI;
 /// Theme tokens for TextInput controls: geometry, colors, focus, error, disabled states,
 /// and prefix/suffix slot styling.
 /// </summary>
-public class TextInputTheme
+public record TextInputTheme
 {
     // ── Geometry ──────────────────────────────────────────────────────
 

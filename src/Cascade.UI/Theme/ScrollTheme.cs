@@ -6,7 +6,7 @@ namespace Cascade.UI;
 /// Theme tokens for ScrollView controls: overlay scrollbar, track scrollbar,
 /// overscroll behavior, and scroll physics.
 /// </summary>
-public class ScrollTheme
+public record ScrollTheme
 {
     // ── Overlay scrollbar (auto-hiding thin scrollbar) ────────────────
 

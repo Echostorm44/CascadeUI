@@ -548,6 +548,25 @@ internal interface ITabularDataNode
     /// <summary>The scrollbar, once the painter has drawn one.</summary>
     TabularScrollbar? Scrollbar { get; set; }
 
+    /// <summary>The scrollbar along the bottom, once the painter has drawn one.</summary>
+    TabularScrollbar? HorizontalScrollbar { get => null; set { } }
+
+    /// <summary>Whether columns too wide to fit together are scrolled sideways instead of being squeezed.</summary>
+    bool ScrollsSideways => false;
+
+    /// <summary>The width of all columns, and the width there is for them, set with the column widths.</summary>
+    void SetColumnExtent(float content, float viewport)
+    {
+    }
+
+    /// <summary>Whether a double-click or Enter on a row does something.</summary>
+    bool CanActivateRows => false;
+
+    /// <summary>What a double-click or Enter on a display row does.</summary>
+    void ActivateRow(int displayRow)
+    {
+    }
+
     /// <summary>Maximum vertical scroll offset (TotalContentHeight - ViewportHeight).</summary>
     float MaxScrollOffsetY { get; }
 

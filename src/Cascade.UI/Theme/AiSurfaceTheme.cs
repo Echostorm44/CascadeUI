@@ -6,7 +6,7 @@ namespace Cascade.UI;
 /// Theme tokens for the AI surface: confirmation dialogs for high-risk capabilities,
 /// the settings panel that shows AI client connection status, and status indicators.
 /// </summary>
-public class AiSurfaceTheme
+public record AiSurfaceTheme
 {
     // ── Confirmation dialog ──────────────────────────────────────────
 

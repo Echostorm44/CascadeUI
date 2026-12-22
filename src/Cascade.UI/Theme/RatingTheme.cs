@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Rating controls: icon sizes, colors, and spacing.
 /// </summary>
-public class RatingTheme
+public record RatingTheme
 {
     /// <summary>Size of each rating icon in logical pixels.</summary>
     public required float IconSize { get; init; }

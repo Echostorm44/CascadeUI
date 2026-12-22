@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for password input fields: mask character, reveal toggle, and strength indicator.
 /// </summary>
-public class PasswordTheme
+public record PasswordTheme
 {
     /// <summary>Character used to mask password text (e.g. '●').</summary>
     public required char MaskCharacter { get; init; }

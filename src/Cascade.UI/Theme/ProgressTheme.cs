@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Progress controls (progress bars and progress rings).
 /// </summary>
-public class ProgressTheme
+public record ProgressTheme
 {
     // ── Bar ───────────────────────────────────────────────────────────
 

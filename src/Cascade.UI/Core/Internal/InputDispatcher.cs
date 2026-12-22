@@ -144,6 +144,7 @@ internal sealed partial class InputDispatcher
 
     // Last mouse modifier keys (for passing to click handlers)
     private ModifierKeys lastMouseModifiers;
+    private int lastMouseClickCount;
 
     // TextInput editing buffer — maintained separately from the stale Bindable
     // because after Invalidate() → re-render, FocusManager still holds the OLD node
@@ -778,7 +779,8 @@ internal sealed partial class InputDispatcher
         {
             if (evt.Type == NativeMouseEventType.MouseMove)
             {
-                if (tableBar.DragTo(evt.Y - Live(tableBar.Owner, tableBar.Owner.AbsoluteBounds).Y))
+                var tableBounds = Live(tableBar.Owner, tableBar.Owner.AbsoluteBounds);
+                if (tableBar.DragTo(evt.X - tableBounds.X, evt.Y - tableBounds.Y))
                 {
                     RequestRepaint?.Invoke();
                 }
@@ -1008,10 +1010,11 @@ internal sealed partial class InputDispatcher
             }
 
             if (evt.Button == NativeMouseButton.Left && HitTester.HitTest(rootNode, evt.X, evt.Y) is ITabularDataNode targetTable
-                && IsOverTableScrollbar(targetTable, evt.X, evt.Y))
+                && TableScrollbarAt(targetTable, evt.X, evt.Y) is { } pressedBar)
             {
-                tableScrollbarDragged = targetTable.Scrollbar;
-                targetTable.Scrollbar!.BeginDrag(evt.Y - Live(targetTable, targetTable.AbsoluteBounds).Y);
+                var targetBounds = Live(targetTable, targetTable.AbsoluteBounds);
+                tableScrollbarDragged = pressedBar;
+                pressedBar.BeginDrag(evt.X - targetBounds.X, evt.Y - targetBounds.Y);
                 RequestRepaint?.Invoke();
                 return;
             }
@@ -1177,6 +1180,7 @@ internal sealed partial class InputDispatcher
                 {
                     oldTdn.HoveredRowIndex = -1;
                     oldTdn.Scrollbar?.IsHovered = false;
+                    oldTdn.HorizontalScrollbar?.IsHovered = false;
                     oldTdn.HoveredColIndex = -1;
                 }
                 if (hoveredNode is INumberInput oldNi)
@@ -1327,10 +1331,11 @@ internal sealed partial class InputDispatcher
         }
 
         // Update hovered row and column on DataGrid/DataTable
-        if (hitNode is ITabularDataNode { Scrollbar: { } hoveredBar } barTable && IsOverTableScrollbar(barTable, evt.X, evt.Y) != hoveredBar.IsHovered)
+        if (hitNode is ITabularDataNode barTable)
         {
-            hoveredBar.IsHovered = !hoveredBar.IsHovered;
-            RequestRepaint?.Invoke();
+            var barAtPointer = TableScrollbarAt(barTable, evt.X, evt.Y);
+            HoverTableScrollbar(barTable.Scrollbar, barAtPointer);
+            HoverTableScrollbar(barTable.HorizontalScrollbar, barAtPointer);
         }
 
         if (hitNode is ITabularDataNode tdnHover && tdnHover.IsHoverHighlightEnabled)
@@ -1579,6 +1584,7 @@ internal sealed partial class InputDispatcher
     {
         isMouseDown = true;
         lastMouseModifiers = evt.Modifiers;
+        lastMouseClickCount = evt.ClickCount;
         mouseDownX = evt.X;
         mouseDownY = evt.Y;
 
@@ -3151,6 +3157,24 @@ internal sealed partial class InputDispatcher
 
         // DataGrid / DataTable scroll — handle wheel within the grid's data area
         var hitForGrid = HitTester.HitTest(rootNode, evt.X, evt.Y);
+        if (hitForGrid is ITabularDataNode { MaxScrollOffsetX: > 0f } tdnSideways
+            && (Math.Abs(evt.DeltaX) > Math.Abs(evt.DeltaY) || evt.Modifiers.HasFlag(ModifierKeys.Shift)))
+        {
+            const float pixelsPerNotch = 48f;
+            float wheel = Math.Abs(evt.DeltaX) > Math.Abs(evt.DeltaY) ? evt.DeltaX : -evt.DeltaY;
+            float before = tdnSideways.ScrollOffsetX;
+            tdnSideways.ScrollOffsetX = before + (wheel * pixelsPerNotch);
+            bool moved = Math.Abs(tdnSideways.ScrollOffsetX - before) > 0.001f;
+            if (moved)
+            {
+                RefreshTabularHover(tdnSideways, evt.X, evt.Y);
+                RequestRepaint?.Invoke();
+            }
+
+            LastScroll = new ScrollOutcome(ScrollTargetKind.Table, hitForGrid, tdnSideways.ScrollOffsetX, tdnSideways.MaxScrollOffsetX, moved);
+            return;
+        }
+
         if (hitForGrid is ITabularDataNode tdnScroll && tdnScroll.MaxScrollOffsetY > 0)
         {
             var gdBounds = Live(tdnScroll, tdnScroll.AbsoluteBounds);
@@ -5942,7 +5966,7 @@ internal sealed partial class InputDispatcher
                     string filterText = tdn.GetColumnFilter(col);
                     if (filterText.Length > 0)
                     {
-                        float colX = 0f;
+                        float colX = -tdn.ScrollOffsetX;
                         float[] scaledW = GetScaledColumnWidths(tdn, bounds.Width);
                         for (int c = 0; c < col; c++)
                         {
@@ -6094,6 +6118,11 @@ internal sealed partial class InputDispatcher
             }
         }
 
+        if (lastMouseClickCount == 2 && !ctrl && !shift && tdn.CanActivateRows && !(col >= 0 && tdn.IsColumnEditable(col)))
+        {
+            tdn.ActivateRow(row);
+        }
+
         // A click puts keyboard focus on the row, not on one of its actions.
         if (tdn.RowActionStrip is { } clickedActions)
         {
@@ -6196,6 +6225,14 @@ internal sealed partial class InputDispatcher
         // which then keep Right/Left/Enter/Space/Escape (Right past the last cell reaches them).
         bool actionKey = tdn.RowActionStrip is { FocusedIndex: >= 0 }
             && evt.Key is Key.Right or Key.Left or Key.Enter or Key.Space or Key.Escape;
+        if (!actionKey && evt.Key is Key.Enter or Key.NumPadEnter && evt.Modifiers == ModifierKeys.None && tdn.CanActivateRows
+            && tdn.SelectedRowIndex >= 0 && !(tdn is ITabularCellGrid { CellNavigationEnabled: true, CurrentColumn: >= 0 } at && tdn.IsColumnEditable(at.CurrentColumn)))
+        {
+            tdn.ActivateRow(tdn.SelectedRowIndex);
+            RequestRepaint?.Invoke();
+            return true;
+        }
+
         if (!actionKey && tdn is ITabularCellGrid cells && HandleGridCellKey(tdn, cells, evt))
         {
             return true;
@@ -6696,7 +6733,7 @@ internal sealed partial class InputDispatcher
     private static int HitTestTabularColumn(ITabularDataNode tdn, float relX, float availableWidth)
     {
         float[] colWidths = GetScaledColumnWidths(tdn, availableWidth);
-        float colX = 0;
+        float colX = -tdn.ScrollOffsetX;
         for (int c = 0; c < tdn.ColumnCount; c++)
         {
             if (relX >= colX && relX < colX + colWidths[c])
@@ -6800,7 +6837,7 @@ internal sealed partial class InputDispatcher
     {
         const float borderTolerance = 5f;
         float[] colWidths = GetScaledColumnWidths(tdn, availableWidth);
-        float colX = 0;
+        float colX = -tdn.ScrollOffsetX;
         for (int c = 0; c < tdn.ColumnCount; c++)
         {
             colX += colWidths[c];
@@ -9206,17 +9243,29 @@ internal sealed partial class InputDispatcher
 
 
     /// <summary>Whether a point is on a table's scrollbar and nothing the table has open lies over it.</summary>
-    private bool IsOverTableScrollbar(ITabularDataNode table, float x, float y)
+    private TabularScrollbar? TableScrollbarAt(ITabularDataNode table, float x, float y)
     {
-        if (table.Scrollbar is not { } scrollbar || table.IsSelectDropdownOpen || table.IsDatePopupOpen || table.IsColumnChooserOpen)
+        if ((table.Scrollbar is null && table.HorizontalScrollbar is null) || table.IsSelectDropdownOpen || table.IsDatePopupOpen || table.IsColumnChooserOpen)
         {
-            return false;
+            return null;
         }
 
         var bounds = Live(table, table.AbsoluteBounds);
-        return scrollbar.Contains(x - bounds.X, y - bounds.Y);
+        float relX = x - bounds.X;
+        float relY = y - bounds.Y;
+        return table.Scrollbar is { } right && right.Contains(relX, relY) ? right
+            : table.HorizontalScrollbar is { } bottom && bottom.Contains(relX, relY) ? bottom : null;
     }
 
+    private void HoverTableScrollbar(TabularScrollbar? scrollbar, TabularScrollbar? atPointer)
+    {
+        bool isHovered = scrollbar is not null && ReferenceEquals(scrollbar, atPointer);
+        if (scrollbar is not null && scrollbar.IsHovered != isHovered)
+        {
+            scrollbar.IsHovered = isHovered;
+            RequestRepaint?.Invoke();
+        }
+    }
     private void UpdateDataGridSelectDropdownHover(ITabularDataNode tdn, float x, float y)
     {
         var ddBounds = tdn.SelectDropdownBounds;

@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Tooltip controls: background, text, arrow, timing, and transitions.
 /// </summary>
-public class TooltipTheme
+public record TooltipTheme
 {
     /// <summary>Tooltip background color.</summary>
     public required ColorValue Background { get; init; }

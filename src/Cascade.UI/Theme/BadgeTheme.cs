@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Badge controls: size, colors, and typography.
 /// </summary>
-public class BadgeTheme
+public record BadgeTheme
 {
     /// <summary>Badge height in logical pixels.</summary>
     public required float Height { get; init; }

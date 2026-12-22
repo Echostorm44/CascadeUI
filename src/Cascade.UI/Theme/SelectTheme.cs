@@ -20,7 +20,7 @@ public enum SelectChevronStyle
 /// <summary>
 /// Theme tokens for Select (dropdown/combo) controls.
 /// </summary>
-public class SelectTheme
+public record SelectTheme
 {
     /// <summary>Trigger button height in logical pixels.</summary>
     public required float Height { get; init; }

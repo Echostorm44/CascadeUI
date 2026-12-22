@@ -4,7 +4,7 @@ namespace Cascade.UI;
 /// Theme tokens for the <see cref="EmojiPicker"/> control: grid layout,
 /// category tabs, search bar, and visual styling.
 /// </summary>
-public class EmojiPickerTheme
+public record EmojiPickerTheme
 {
     /// <summary>Size of each emoji grid cell in logical pixels.</summary>
     public required float GridCellSize { get; init; }

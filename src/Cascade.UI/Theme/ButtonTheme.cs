@@ -6,7 +6,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Button controls: geometry, colors, state styles, transitions, and variants.
 /// </summary>
-public class ButtonTheme
+public record ButtonTheme
 {
     // ── Geometry ──────────────────────────────────────────────────────
 

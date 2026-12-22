@@ -7,7 +7,7 @@ namespace Cascade.UI;
 /// (background, title, border, actions) and section-switching mode
 /// (sidebar/rail/bottom item styling, active indicator).
 /// </summary>
-public class NavBarTheme
+public record NavBarTheme
 {
     // ── Title-bar mode tokens ────────────────────────────────────────
 

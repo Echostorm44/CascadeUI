@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Tab controls: tab strip, indicator, and states.
 /// </summary>
-public class TabTheme
+public record TabTheme
 {
     /// <summary>Tab strip height in logical pixels.</summary>
     public required float Height { get; init; }

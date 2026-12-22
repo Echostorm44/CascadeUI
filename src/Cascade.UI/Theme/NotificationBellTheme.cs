@@ -4,7 +4,7 @@ namespace Cascade.UI;
 /// Theme tokens for the <see cref="NotificationBell"/> control: icon sizing,
 /// badge appearance, dropdown panel, and item layout.
 /// </summary>
-public class NotificationBellTheme
+public record NotificationBellTheme
 {
     /// <summary>Size of the bell icon in logical pixels.</summary>
     public required float IconSize { get; init; }

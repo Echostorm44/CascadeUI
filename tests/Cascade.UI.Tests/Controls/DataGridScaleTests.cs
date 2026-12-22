@@ -147,4 +147,93 @@ public class DataGridScaleTests
         FocusManager.Reset();
         ControlStateAnimator.Reset();
     }
+
+    /// <summary>
+    /// Ninety columns of 150 in a window of 1,200: only the ones on screen are read, and a click goes to
+    /// the column that is drawn under it.
+    /// </summary>
+    [Test]
+    public async Task ColumnsThatDontFitAreScrolledSideways()
+    {
+        ControlStateAnimator.Reset();
+        FocusManager.Reset();
+        var read = new HashSet<int>();
+        var columns = new DataGridColumn<Handle>[90];
+        for (int c = 0; c < columns.Length; c++)
+        {
+            int column = c;
+            columns[c] = DataGridColumn<Handle>.Computed($"Column {c}", row =>
+            {
+                read.Add(column);
+                return "text";
+            }).Width(150f);
+        }
+
+        IReadOnlyList<GridSort> asked = [];
+        Handle? activated = null;
+        var grid = new DataGrid<Handle>(new Bindable<IReadOnlyList<Handle>>(new Rows(), _ => { }), columns)
+            .RowHeight(RowHeight)
+            .ExternalSort([], order => asked = order)
+            .HorizontalScroll()
+            .OnActivate(row => activated = row);
+        grid.LayoutData.Bounds = new Rect(0, 0, 1200, 800);
+        grid.LayoutData.IsVisible = true;
+        ITabularDataNode table = grid;
+        var dispatcher = new InputDispatcher { ViewportSize = new Size(1200, 800) };
+        dispatcher.SetRoot(grid);
+        var painter = new NodePainter(new DrawContext { Size = new Size(1200, 800), PixelRatio = 1f }, new FluentTheme());
+        painter.Paint(grid);
+        await Assert.That(table.MaxScrollOffsetX).IsEqualTo((90 * 150f) - 1200f);
+        await Assert.That(read.Order()).IsEquivalentTo(Enumerable.Range(0, 8));
+
+        // Shift and the wheel, and a wheel that tilts.
+        dispatcher.HandleScrollEvent(new NativeScrollEvent { X = 300, Y = 300, DeltaY = -5f, Modifiers = ModifierKeys.Shift });
+        dispatcher.HandleScrollEvent(new NativeScrollEvent { X = 300, Y = 300, DeltaX = 5f });
+        await Assert.That((table.ScrollOffsetX, table.ScrollOffsetY)).IsEqualTo((480f, 0f));
+        read.Clear();
+        painter.Paint(grid);
+        await Assert.That(read.Min()).IsGreaterThanOrEqualTo(3);
+        await Assert.That(read.Max()).IsLessThanOrEqualTo(11);
+
+        // 10 + 480 is in the fourth column.
+        Click(10f, 10f, clicks: 1);
+        await Assert.That(asked).IsEquivalentTo(new[] { new GridSort("Column 3", SortDirection.Ascending) });
+
+        // Twice on a row, or Enter, opens it.
+        Click(10f, 40f + RowHeight, clicks: 1);
+        await Assert.That(activated).IsNull();
+        Click(10f, 40f + RowHeight, clicks: 2);
+        await Assert.That(activated).IsEqualTo(new Handle(1));
+        activated = null;
+        dispatcher.HandleKeyEvent(new NativeKeyEvent { Type = NativeKeyEventType.KeyDown, Key = Key.Down });
+        dispatcher.HandleKeyEvent(new NativeKeyEvent { Type = NativeKeyEventType.KeyDown, Key = Key.Enter });
+        await Assert.That(activated).IsEqualTo(new Handle(2));
+
+        // By the bar along the bottom to the very end, where the last column is whole.
+        Rect track = table.HorizontalScrollbar!.Track;
+        Mouse(NativeMouseEventType.MouseDown, track.Right - 1f, track.Y + 5f, 1);
+        Mouse(NativeMouseEventType.MouseMove, 5000f, 100f, 1);
+        Mouse(NativeMouseEventType.MouseUp, 5000f, 100f, 1);
+        await Assert.That(table.ScrollOffsetX).IsEqualTo(table.MaxScrollOffsetX);
+        float[] widths = TabularRowGeometry.ScaledColumnWidths(table, 1200f);
+        TabularRowGeometry.TryGetColumnSpan(table, widths, 89, out float left, out float width);
+        await Assert.That(left + width).IsEqualTo(1200f);
+
+        // A column that is gone to is brought on screen, and one that is there isn't moved.
+        TabularRowGeometry.ScrollColumnIntoView(table, 2);
+        await Assert.That(table.ScrollOffsetX).IsEqualTo(300f);
+        TabularRowGeometry.ScrollColumnIntoView(table, 5);
+        await Assert.That(table.ScrollOffsetX).IsEqualTo(300f);
+        FocusManager.Reset();
+        ControlStateAnimator.Reset();
+
+        void Mouse(NativeMouseEventType type, float x, float y, int clicks) =>
+            dispatcher.HandleMouseEvent(new NativeMouseEvent { X = x, Y = y, Type = type, Button = NativeMouseButton.Left, ClickCount = clicks });
+
+        void Click(float x, float y, int clicks)
+        {
+            Mouse(NativeMouseEventType.MouseDown, x, y, clicks);
+            Mouse(NativeMouseEventType.MouseUp, x, y, clicks);
+        }
+    }
 }

@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for icon transition and attention animations.
 /// </summary>
-public class IconAnimationTheme
+public record IconAnimationTheme
 {
     /// <summary>Default icon transition style when icon source changes.</summary>
     public required IconTransitionType DefaultTransition { get; init; }

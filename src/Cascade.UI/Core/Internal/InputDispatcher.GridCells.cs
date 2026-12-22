@@ -240,6 +240,7 @@ internal sealed partial class InputDispatcher
         }
 
         cells.SelectCell(row, col, kind);
+        TabularRowGeometry.ScrollColumnIntoView(tdn, col);
         AfterTabularNavigation(tdn);
         return true;
     }

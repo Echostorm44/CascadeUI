@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for the text cursor (caret) in editable text controls.
 /// </summary>
-public class CaretTheme
+public record CaretTheme
 {
     /// <summary>Caret width in logical pixels.</summary>
     public required float Width { get; init; }

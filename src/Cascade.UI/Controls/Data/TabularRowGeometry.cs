@@ -124,6 +124,12 @@ internal static class TabularRowGeometry
         const float chooserBtnSize = 24f;
         float chooserReserve = tdn.IsColumnChooserEnabled ? chooserBtnSize + 4f : 0f;
         float usable = availableWidth - chooserReserve;
+        if (tdn.ScrollsSideways)
+        {
+            tdn.SetColumnExtent(total, usable);
+            return;
+        }
+
         if (total > usable && total > 0f)
         {
             float scale = usable / total;
@@ -136,12 +142,12 @@ internal static class TabularRowGeometry
 
     /// <summary>
     /// The left edge and width of column <paramref name="col"/> relative to the table's left edge
-    /// (after the row-detail chevron column), from <see cref="ScaledColumnWidths"/>. False for a
+    /// (after the row-detail chevron column, and scrolled sideways as it is), from <see cref="ScaledColumnWidths"/>. False for a
     /// hidden or out-of-range column.
     /// </summary>
     internal static bool TryGetColumnSpan(ITabularDataNode tdn, float[] widths, int col, out float left, out float width)
     {
-        left = tdn.HasRowDetail ? ExpandIndicatorWidth : 0f;
+        left = (tdn.HasRowDetail ? ExpandIndicatorWidth : 0f) - tdn.ScrollOffsetX;
         width = 0f;
         if ((uint)col >= (uint)widths.Length || widths[col] <= 0f)
         {
@@ -179,6 +185,29 @@ internal static class TabularRowGeometry
 
         bounds = new Rect(rowBounds.X + left, rowBounds.Y, width, rowBounds.Height);
         return true;
+    }
+
+    /// <summary>Scrolls sideways as little as shows all of a column, or as much of it as there is room for.</summary>
+    internal static void ScrollColumnIntoView(ITabularDataNode tdn, int col)
+    {
+        float tableWidth = tdn.AbsoluteBounds.Width;
+        if (!tdn.ScrollsSideways || tableWidth <= 0f || !TryGetColumnSpan(tdn, ScaledColumnWidths(tdn, tableWidth), col, out float left, out float width))
+        {
+            return;
+        }
+
+        float start = tdn.HasRowDetail ? ExpandIndicatorWidth : 0f;
+        float over = left + width - (tableWidth - ActionStripWidth(tdn, tableWidth));
+        if (over > 0f)
+        {
+            tdn.ScrollOffsetX += over;
+            left -= over;
+        }
+
+        if (left < start)
+        {
+            tdn.ScrollOffsetX -= start - left;
+        }
     }
 
     /// <summary>Height of the column header band.</summary>

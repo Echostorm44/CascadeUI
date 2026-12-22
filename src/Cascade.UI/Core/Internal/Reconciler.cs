@@ -267,6 +267,12 @@ internal sealed class Reconciler
                 newTab.Scrollbar = scrollbar;
             }
 
+            if (oldTab.HorizontalScrollbar is { } sideways)
+            {
+                sideways.Owner = newTab;
+                newTab.HorizontalScrollbar = sideways;
+            }
+
             if (!sameDataSource)
             {
                 newTab.AdoptMovedRows(oldTab);

@@ -6,7 +6,7 @@ namespace Cascade.UI;
 /// Theme tokens for Checkbox controls: size, colors, check animation,
 /// indeterminate state, label, and focus styling.
 /// </summary>
-public class CheckboxTheme
+public record CheckboxTheme
 {
     /// <summary>Checkbox size (width and height) in logical pixels.</summary>
     public required float Size { get; init; }

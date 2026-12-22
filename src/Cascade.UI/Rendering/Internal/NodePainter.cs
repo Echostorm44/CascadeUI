@@ -10572,8 +10572,12 @@ internal sealed partial class NodePainter
         var headerRect = new Rect(bounds.X, bounds.Y, bounds.Width, headerHeight);
         ctx.DrawRect(headerRect, headerBg, radius: 4f);
 
+        // Everything of a column is drawn from here on, scrolled sideways as it is and never outside the table.
+        using var columnsClip = ctx.PushClip(bounds);
+        float columnsX = bounds.X - tdn.ScrollOffsetX;
+
         // Draw header text and sort indicators (each cell clipped to its column)
-        float colX = bounds.X;
+        float colX = columnsX;
         for (int c = 0; c < tdn.ColumnCount; c++)
         {
             if (colWidths[c] <= 0f)
@@ -10586,7 +10590,7 @@ internal sealed partial class NodePainter
             float maxRight = bounds.Right - chooserReserve;
             float cellRight = colX + colWidths[c];
             float clipW = cellRight > maxRight ? maxRight - colX : colWidths[c];
-            if (clipW <= 0f)
+            if (clipW <= 0f || cellRight <= bounds.X)
             {
                 colX += colWidths[c];
                 continue;
@@ -10699,7 +10703,7 @@ internal sealed partial class NodePainter
         // Draw column header hover highlight
         if (tdn.HoveredHeaderCol >= 0 && tdn.ResizingColumnIndex < 0 && tdn.ReorderDragIndex < 0)
         {
-            float hoverColX = bounds.X;
+            float hoverColX = columnsX;
             for (int hc = 0; hc < tdn.HoveredHeaderCol; hc++)
             {
                 hoverColX += colWidths[hc];
@@ -10711,7 +10715,7 @@ internal sealed partial class NodePainter
         // Draw resize indicator line when actively resizing
         if (tdn.ResizingColumnIndex >= 0)
         {
-            float resizeLineX = bounds.X;
+            float resizeLineX = columnsX;
             for (int rc = 0; rc <= tdn.ResizingColumnIndex; rc++)
             {
                 resizeLineX += colWidths[rc];
@@ -10725,7 +10729,7 @@ internal sealed partial class NodePainter
         // Draw column border resize handles on hover (thicker border at column edges)
         if (tdn.IsNearColumnBorder && tdn.ResizingColumnIndex < 0 && tdn.ReorderDragIndex < 0)
         {
-            float bdrX = bounds.X;
+            float bdrX = columnsX;
             for (int bc = 0; bc < tdn.ColumnCount; bc++)
             {
                 bdrX += colWidths[bc];
@@ -10762,12 +10766,18 @@ internal sealed partial class NodePainter
 
             ctx.DrawRect(new Rect(bounds.X, headerBottom, bounds.Width, filterRowHeight), filterBg);
 
-            float filterColX = bounds.X;
+            float filterColX = columnsX;
             float filterTextHeight = ctx.MeasureText("Filter...", filterFontSize).Height;
             for (int c = 0; c < tdn.ColumnCount; c++)
             {
                 if (colWidths[c] <= 0f)
                 {
+                    continue;
+                }
+
+                if (filterColX + colWidths[c] <= bounds.X || filterColX >= bounds.Right)
+                {
+                    filterColX += colWidths[c];
                     continue;
                 }
 
@@ -10845,7 +10855,7 @@ internal sealed partial class NodePainter
         // Draw pinned column shadow separators
         if (tdn.HasLeftPinnedColumns)
         {
-            float pinX = bounds.X;
+            float pinX = columnsX;
             for (int pc = 0; pc < tdn.ColumnCount; pc++)
             {
                 if (tdn.GetColumnPin(pc) != ColumnPin.Left)
@@ -10868,7 +10878,7 @@ internal sealed partial class NodePainter
 
         if (tdn.HasRightPinnedColumns)
         {
-            float pinX = bounds.Right;
+            float pinX = tdn.MaxScrollOffsetX > 0f ? bounds.Right - actionsWidth + tdn.MaxScrollOffsetX - tdn.ScrollOffsetX : bounds.Right;
             for (int pc = tdn.ColumnCount - 1; pc >= 0; pc--)
             {
                 if (tdn.GetColumnPin(pc) != ColumnPin.Right)
@@ -10898,7 +10908,7 @@ internal sealed partial class NodePainter
         var detailTextColor = theme.Colors.TextMuted;
         const float detailFontSize = 12f;
         const float detailPad = 12f;
-        float leftOffset = hasRowDetail ? expandIndicatorWidth : 0f;
+        float leftOffset = (hasRowDetail ? expandIndicatorWidth : 0f) - tdn.ScrollOffsetX;
 
         // If aggregate row is at top, render it first and shift data down
         float dataStartY = headerBottom;
@@ -11051,7 +11061,7 @@ internal sealed partial class NodePainter
                                 selectedBg, hoverBg, stripeBg, stripeAltBg, cellText, borderColor,
                                 pad, cellFontSize, boolCircleRadius, rowInGroup % 2 == 1,
                                 r < tdn.RowCount - 1 || rowInGroup < groupRowCount - 1,
-                                hasRowDetail ? expandIndicatorWidth : 0f,
+                                leftOffset,
                                 editOpenT, tabReducedMotion, rowActions, actionsWidth, tableFocused);
                         }
 
@@ -11162,19 +11172,26 @@ internal sealed partial class NodePainter
             // Wider under the pointer, where it can be dragged.
             const float trackMargin = 2f;
             var scrollbar = tdn.Scrollbar ??= new TabularScrollbar(tdn);
-            scrollbar.Place(new Rect(bounds.Width - TabularScrollbar.HitWidth, dataStartY - bounds.Y, TabularScrollbar.HitWidth, dataAreaHeight));
+            float besideBottom = tdn.MaxScrollOffsetX > 0f ? TabularScrollbar.HitWidth : 0f;
+            scrollbar.Place(new Rect(bounds.Width - TabularScrollbar.HitWidth, dataStartY - bounds.Y, TabularScrollbar.HitWidth, dataAreaHeight - besideBottom));
             bool isActive = scrollbar.IsHovered || scrollbar.IsDragged;
             float trackWidth = isActive ? 7f : 4f;
             float trackX = bounds.Right - trackWidth - trackMargin;
 
             // Track background
             var trackColor = theme.Colors.Border.Opacity(isActive ? 0.4f : 0.2f);
-            ctx.DrawRect(new Rect(trackX, dataStartY, trackWidth, dataAreaHeight), trackColor, radius: trackWidth / 2f);
+            ctx.DrawRect(new Rect(trackX, dataStartY, trackWidth, dataAreaHeight - besideBottom), trackColor, radius: trackWidth / 2f);
 
             // Thumb
             var thumbColor = theme.Colors.TextMuted.Opacity(scrollbar.IsDragged ? 0.9f : isActive ? 0.7f : 0.5f);
-            ctx.DrawRect(new Rect(trackX, bounds.Y + scrollbar.ThumbTop, trackWidth, scrollbar.ThumbHeight), thumbColor, radius: trackWidth / 2f);
+            ctx.DrawRect(new Rect(trackX, bounds.Y + scrollbar.ThumbStart, trackWidth, scrollbar.ThumbLength), thumbColor, radius: trackWidth / 2f);
         }
+
+        if (tdn.MaxScrollOffsetX > 0f)
+        {
+            PaintTabularBottomScrollbar(tdn, bounds, dataAreaBottom);
+        }
+
         // ── Empty state: no rows to show ─────────────────────────────
         // "No matching rows" when a filter hid everything; a plain "No items"
         // when the grid is genuinely empty (previously nothing was drawn, leaving
@@ -11195,6 +11212,21 @@ internal sealed partial class NodePainter
         {
             DeferTabularOverlays(tdn, bounds, colWidths, rowHeight, headerHeight);
         }
+    }
+
+    /// <summary>The scrollbar for columns that don't fit side by side, over the last of the rows.</summary>
+    private void PaintTabularBottomScrollbar(ITabularDataNode tdn, Rect bounds, float dataAreaBottom)
+    {
+        const float margin = 2f;
+        var scrollbar = tdn.HorizontalScrollbar ??= new TabularScrollbar(tdn, isHorizontal: true);
+        float width = bounds.Width - (tdn.MaxScrollOffsetY > 0f ? TabularScrollbar.HitWidth : 0f);
+        scrollbar.Place(new Rect(0f, dataAreaBottom - bounds.Y - TabularScrollbar.HitWidth, width, TabularScrollbar.HitWidth));
+        bool isActive = scrollbar.IsHovered || scrollbar.IsDragged;
+        float thickness = isActive ? 7f : 4f;
+        float y = dataAreaBottom - thickness - margin;
+        ctx.DrawRect(new Rect(bounds.X, y, width, thickness), theme.Colors.Border.Opacity(isActive ? 0.4f : 0.2f), radius: thickness / 2f);
+        ctx.DrawRect(new Rect(bounds.X + scrollbar.ThumbStart, y, scrollbar.ThumbLength, thickness),
+            theme.Colors.TextMuted.Opacity(scrollbar.IsDragged ? 0.9f : isActive ? 0.7f : 0.5f), radius: thickness / 2f);
     }
 
     /// <summary>
@@ -11262,7 +11294,7 @@ internal sealed partial class NodePainter
             string ghostHeader = tdn.GetColumnHeader(dragIdx);
 
             // Compute drop indicator X position
-            float dropLineX = absoluteX;
+            float dropLineX = absoluteX - tdn.ScrollOffsetX;
             for (int di = 0; di < dropIdx; di++)
             {
                 dropLineX += colWidths[di];
@@ -11392,6 +11424,8 @@ internal sealed partial class NodePainter
         }
 
         // Draw cell content (shifted right by leftOffset for expand indicator)
+        float firstX = bounds.X + (tdn.HasRowDetail ? TabularRowGeometry.ExpandIndicatorWidth : 0f);
+        float lastX = bounds.Right - actionsWidth;
         float colX = bounds.X + leftOffset;
         for (int c = 0; c < tdn.ColumnCount; c++)
         {
@@ -11400,8 +11434,17 @@ internal sealed partial class NodePainter
                 continue;
             }
 
-            // Clip each cell to its column width
-            using var dataCellClip = ctx.PushClip(new Rect(colX, rowY, colWidths[c], rowHeight));
+            // Clip each cell to its column width, and to what is beside neither the chevrons nor the
+            // row actions. A column scrolled out of that isn't looked at.
+            float clipLeft = Math.Max(colX, firstX);
+            float clipRight = Math.Min(colX + colWidths[c], lastX);
+            if (clipRight <= clipLeft)
+            {
+                colX += colWidths[c];
+                continue;
+            }
+
+            using var dataCellClip = ctx.PushClip(new Rect(clipLeft, rowY, clipRight - clipLeft, rowHeight));
 
             if (cellBlocks && cellGrid!.IsCellSelected(r, c))
             {
@@ -11493,7 +11536,7 @@ internal sealed partial class NodePainter
                 continue;
             }
 
-            if (tdn.HasCellError(r, c))
+            if (errColX + colWidths[c] > firstX && errColX < lastX && tdn.HasCellError(r, c))
             {
                 var errorColor = new ColorValue("#FF3B30");
                 var cellRect = new Rect(errColX + 1, rowY + 1, colWidths[c] - 2, rowHeight - 2);

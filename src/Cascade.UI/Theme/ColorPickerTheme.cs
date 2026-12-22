@@ -4,7 +4,7 @@ namespace Cascade.UI;
 /// Theme tokens for the <see cref="ColorPicker"/> control: canvas dimensions,
 /// swatch layout, and visual styling.
 /// </summary>
-public class ColorPickerTheme
+public record ColorPickerTheme
 {
     /// <summary>Height of the color canvas area in logical pixels.</summary>
     public required float CanvasHeight { get; init; }

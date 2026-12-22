@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Card controls: surface, elevation, padding, and border.
 /// </summary>
-public class CardTheme
+public record CardTheme
 {
     /// <summary>Background color.</summary>
     public required ColorValue Background { get; init; }

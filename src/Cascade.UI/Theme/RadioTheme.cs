@@ -6,7 +6,7 @@ namespace Cascade.UI;
 /// Theme tokens for RadioButton controls: circle size, colors, dot indicator,
 /// label, and focus styling. Used for <see cref="RadioStyle.Default"/> rendering.
 /// </summary>
-public class RadioTheme
+public record RadioTheme
 {
     /// <summary>Outer circle diameter in logical pixels.</summary>
     public required float Size { get; init; }

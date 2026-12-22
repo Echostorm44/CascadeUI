@@ -5,7 +5,7 @@ namespace Cascade.UI;
 /// <summary>
 /// Theme tokens for Toggle (switch) controls: track, thumb, label, transitions, and states.
 /// </summary>
-public class ToggleTheme
+public record ToggleTheme
 {
     // ── Track ─────────────────────────────────────────────────────────
 

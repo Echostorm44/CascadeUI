@@ -260,6 +260,18 @@ internal sealed class Reconciler
                 newTab.CellTextCache = oldTab.CellTextCache;
             }
 
+            newTab.AdoptFilters(oldTab);
+            if (oldTab.Scrollbar is { } scrollbar)
+            {
+                scrollbar.Owner = newTab;
+                newTab.Scrollbar = scrollbar;
+            }
+
+            if (!sameDataSource)
+            {
+                newTab.AdoptMovedRows(oldTab);
+            }
+
             // Selection, sort and scroll are what the user did to *these rows*, so they only
             // carry over while the node is still showing the same data. Without this a table
             // lost the clicked row the instant anything else in the view called Invalidate() —

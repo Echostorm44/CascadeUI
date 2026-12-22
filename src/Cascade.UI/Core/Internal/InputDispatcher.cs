@@ -459,6 +459,7 @@ internal sealed partial class InputDispatcher
     // Whether the scrollbar being dragged is the horizontal one (scrollbarDragStartY then holds the start x).
     private bool scrollbarDragHorizontal;
     private IListViewNode? listScrollbarDragTarget;
+    private TabularScrollbar? tableScrollbarDragged;
 
     // TextArea scrollbar drag state
     private bool textAreaScrollbarDragging;
@@ -772,6 +773,26 @@ internal sealed partial class InputDispatcher
             return;
         }
 
+        // A table's scrollbar: the thumb follows the pointer, however far it strays from the bar.
+        if (tableScrollbarDragged is { } tableBar)
+        {
+            if (evt.Type == NativeMouseEventType.MouseMove)
+            {
+                if (tableBar.DragTo(evt.Y - Live(tableBar.Owner, tableBar.Owner.AbsoluteBounds).Y))
+                {
+                    RequestRepaint?.Invoke();
+                }
+            }
+            else if (evt.Type == NativeMouseEventType.MouseUp)
+            {
+                tableBar.EndDrag();
+                tableScrollbarDragged = null;
+                RequestRepaint?.Invoke();
+            }
+
+            return;
+        }
+
         // Scrollbar drag — intercept all mouse events while dragging
         if (scrollbarDragging && scrollbarDragTarget != null)
         {
@@ -985,6 +1006,15 @@ internal sealed partial class InputDispatcher
                 listScrollbarDragTarget = targetList;
                 return;
             }
+
+            if (evt.Button == NativeMouseButton.Left && HitTester.HitTest(rootNode, evt.X, evt.Y) is ITabularDataNode targetTable
+                && IsOverTableScrollbar(targetTable, evt.X, evt.Y))
+            {
+                tableScrollbarDragged = targetTable.Scrollbar;
+                targetTable.Scrollbar!.BeginDrag(evt.Y - Live(targetTable, targetTable.AbsoluteBounds).Y);
+                RequestRepaint?.Invoke();
+                return;
+            }
         }
 
         // Real pointer movement, as opposed to a move Windows reports at an unchanged position (a
@@ -1146,6 +1176,7 @@ internal sealed partial class InputDispatcher
                 if (hoveredNode is ITabularDataNode oldTdn)
                 {
                     oldTdn.HoveredRowIndex = -1;
+                    oldTdn.Scrollbar?.IsHovered = false;
                     oldTdn.HoveredColIndex = -1;
                 }
                 if (hoveredNode is INumberInput oldNi)
@@ -1296,6 +1327,12 @@ internal sealed partial class InputDispatcher
         }
 
         // Update hovered row and column on DataGrid/DataTable
+        if (hitNode is ITabularDataNode { Scrollbar: { } hoveredBar } barTable && IsOverTableScrollbar(barTable, evt.X, evt.Y) != hoveredBar.IsHovered)
+        {
+            hoveredBar.IsHovered = !hoveredBar.IsHovered;
+            RequestRepaint?.Invoke();
+        }
+
         if (hitNode is ITabularDataNode tdnHover && tdnHover.IsHoverHighlightEnabled)
         {
             int newRow = HitTestTabularRow(tdnHover, evt.X, evt.Y);
@@ -9167,6 +9204,18 @@ internal sealed partial class InputDispatcher
         }
     }
 
+
+    /// <summary>Whether a point is on a table's scrollbar and nothing the table has open lies over it.</summary>
+    private bool IsOverTableScrollbar(ITabularDataNode table, float x, float y)
+    {
+        if (table.Scrollbar is not { } scrollbar || table.IsSelectDropdownOpen || table.IsDatePopupOpen || table.IsColumnChooserOpen)
+        {
+            return false;
+        }
+
+        var bounds = Live(table, table.AbsoluteBounds);
+        return scrollbar.Contains(x - bounds.X, y - bounds.Y);
+    }
 
     private void UpdateDataGridSelectDropdownHover(ITabularDataNode tdn, float x, float y)
     {

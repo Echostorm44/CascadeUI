@@ -347,6 +347,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     public DataGrid<T> GlobalFilter(Bindable<string> query)
     {
         globalFilterBinding = query;
+        isFilterStale = query.Value is { Length: > 0 };
         return this;
     }
 
@@ -623,7 +624,6 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             }
         }
 
-        rows.Sort();
         return [.. rows];
     }
 
@@ -917,7 +917,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     internal int selectedRowIdx = -1;
     internal int hoveredRowIdx = -1;
     internal int[]? sortedIndices;
-    internal HashSet<int> selectedRows = new();
+    internal RowRangeSet selectedRows = new();
     internal int anchorRow = -1;
     internal int visibleRowCount;
 
@@ -948,6 +948,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
 
     private int MapRow(int displayRow)
     {
+        EnsureFiltered();
         if (sortedIndices != null)
         {
             return sortedIndices[displayRow];
@@ -959,7 +960,15 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         return displayRow;
     }
 
-    int ITabularDataNode.RowCount => filteredIndices?.Length ?? Items.Value.Count;
+    int ITabularDataNode.RowCount
+    {
+        get
+        {
+            EnsureFiltered();
+            return filteredIndices?.Length ?? Items.Value.Count;
+        }
+    }
+
     int ITabularDataNode.ColumnCount => Columns.Count;
     string ITabularDataNode.GetColumnHeader(int col) => Columns[col].Header;
     bool ITabularDataNode.IsStriped => stripedEnabled;
@@ -984,8 +993,8 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         return sortableEnabled && (Columns[col].sortableValue ?? true);
     }
 
-    int ITabularDataNode.SortColumnIndex => sortColumnIdx;
-    SortDirection ITabularDataNode.SortDirectionValue => currentSortDirection;
+    int ITabularDataNode.SortColumnIndex => ShownSortColumn;
+    SortDirection ITabularDataNode.SortDirectionValue => ShownSortDirection;
     int ITabularDataNode.SelectedRowIndex => selectedRowIdx;
 
     bool ITabularDataNode.IsRowSelected(int row) => selectedRows.Contains(row);
@@ -1042,7 +1051,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         {
             return false;
         }
-        if (row < 0 || row >= Items.Value.Count)
+        if (row < 0 || row >= ((ITabularDataNode)this).RowCount)
         {
             return false;
         }
@@ -1885,6 +1894,13 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return;
         }
 
+        if (isFilterStale)
+        {
+            // Filtering groups what is left.
+            EnsureFiltered();
+            return;
+        }
+
         var items = Items.Value;
         // When filtering is active, use filtered row count instead of total
         int count = filteredIndices != null ? filteredIndices.Length
@@ -1960,6 +1976,12 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             Array.Fill(columnFilters, "");
         }
         columnFilters[col] = value ?? "";
+        if (IsFilteredByCaller)
+        {
+            RequestFilter();
+            return;
+        }
+
         RebuildFilteredIndices();
     }
 
@@ -1975,7 +1997,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         set => filterCursorPos = value;
     }
 
-    int ITabularDataNode.FilteredRowCount => filteredIndices?.Length ?? Items.Value.Count;
+    int ITabularDataNode.FilteredRowCount => ((ITabularDataNode)this).RowCount;
 
     bool ITabularDataNode.HasActiveFilter
     {
@@ -2560,10 +2582,10 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             ColumnOrder = order,
             ColumnWidths = widths,
             ColumnVisibility = visibility,
-            SortColumn = sortColumnIdx >= 0 && sortColumnIdx < Columns.Count
-                ? Columns[sortColumnIdx].Header
+            SortColumn = ShownSortColumn >= 0 && ShownSortColumn < Columns.Count
+                ? Columns[ShownSortColumn].Header
                 : null,
-            SortDirectionValue = sortColumnIdx >= 0 ? currentSortDirection : null,
+            SortDirectionValue = ShownSortColumn >= 0 ? ShownSortDirection : null,
         };
     }
 
@@ -2623,8 +2645,8 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             }
         }
 
-        // Restore sort state
-        if (layout.SortColumn != null && layout.SortDirectionValue.HasValue)
+        // Restore sort state, unless the order is the caller's
+        if (!IsSortedByCaller && layout.SortColumn != null && layout.SortDirectionValue.HasValue)
         {
             for (int c = 0; c < Columns.Count; c++)
             {
@@ -2809,6 +2831,8 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         set => scrollOffsetX = Math.Clamp(value, 0, ((ITabularDataNode)this).MaxScrollOffsetX);
     }
 
+    TabularScrollbar? ITabularDataNode.Scrollbar { get; set; }
+
     float ITabularDataNode.MaxScrollOffsetY
     {
         get
@@ -2913,12 +2937,13 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     /// </summary>
     internal void RebuildFilteredIndices()
     {
+        isFilterStale = false;
         var items = Items.Value;
         int dataCount = items.Count;
         string globalText = globalFilterBinding?.Value ?? "";
-        bool hasAnyFilter = globalText.Length > 0;
+        bool hasAnyFilter = !IsFilteredByCaller && globalText.Length > 0;
 
-        if (!hasAnyFilter && columnFilters != null)
+        if (!IsFilteredByCaller && !hasAnyFilter && columnFilters != null)
         {
             for (int i = 0; i < columnFilters.Length; i++)
             {
@@ -2950,29 +2975,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         // Rebuild sort from new filtered set
         if (sortColumnIdx >= 0 && sortableEnabled)
         {
-            var items2 = Items.Value;
-            int count;
-            if (filteredIndices != null)
-            {
-                count = filteredIndices.Length;
-                sortedIndices = new int[count];
-                Array.Copy(filteredIndices, sortedIndices, count);
-            }
-            else
-            {
-                count = items2.Count;
-                sortedIndices = new int[count];
-                for (int i = 0; i < count; i++)
-                {
-                    sortedIndices[i] = i;
-                }
-            }
-            var column = Columns[sortColumnIdx];
-            Array.Sort(sortedIndices, (a, b) =>
-            {
-                int cmp = CompareSortValues(items2[a], items2[b], column);
-                return currentSortDirection == SortDirection.Ascending ? cmp : -cmp;
-            });
+            RebuildSortedIndices();
         }
         else
         {
@@ -3113,6 +3116,12 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return;
         }
 
+        if (IsSortedByCaller)
+        {
+            RequestSort(col);
+            return;
+        }
+
         if (sortColumnIdx == col)
         {
             if (currentSortDirection == SortDirection.Ascending)
@@ -3157,7 +3166,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     /// </summary>
     private void RebuildSortedIndices()
     {
-        if ((uint)sortColumnIdx >= (uint)Columns.Count)
+        if (IsSortedByCaller || (uint)sortColumnIdx >= (uint)Columns.Count)
         {
             sortedIndices = null;
             return;
@@ -3322,18 +3331,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return;
         }
 
-        var items = Items.Value;
-        var comparer = EqualityComparer<T>.Default;
-        int dataIndex = -1;
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (ReferenceEquals(items[i], wanted) || comparer.Equals(items[i], wanted))
-            {
-                dataIndex = i;
-                break;
-            }
-        }
-
+        int dataIndex = DataRowOf(wanted);
         if (dataIndex < 0)
         {
             return;
@@ -3371,6 +3369,40 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             anchorCol = currentCol;
             cellBlocks.Add(new CellBlock([displayRow], currentCol, currentCol));
         }
+    }
+
+    /// <summary>
+    /// Where an item is in <see cref="Items"/>, or -1. This runs before every paint, so the selected row is
+    /// looked at first and the caller's <see cref="FindRow"/> is used when there is one.
+    /// </summary>
+    private int DataRowOf(T wanted)
+    {
+        var items = Items.Value;
+        if (findRow is not null)
+        {
+            int found = findRow(wanted);
+            return (uint)found < (uint)items.Count ? found : -1;
+        }
+
+        var comparer = EqualityComparer<T>.Default;
+        if ((uint)selectedRowIdx < (uint)((ITabularDataNode)this).RowCount)
+        {
+            int selected = MapRow(selectedRowIdx);
+            if (comparer.Equals(items[selected], wanted))
+            {
+                return selected;
+            }
+        }
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (comparer.Equals(items[i], wanted))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>
@@ -3493,10 +3525,11 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             SortDirection: currentSortDirection,
             SelectedRowIndex: selectedRowIdx,
             AnchorRow: anchorRow,
-            SelectedRows: selectedRows.Count > 0 ? [.. selectedRows] : null,
+            SelectedRows: selectedRows.Count > 0 ? new RowRangeSet(selectedRows) : null,
             ScrollOffsetY: scrollOffsetY,
             ScrollOffsetX: scrollOffsetX,
-            Cells: CaptureCellState());
+            Cells: CaptureCellState(),
+            GlobalFilterText: globalFilterBinding?.Value ?? "");
 
     void ITabularDataNode.RestoreInteractionState(TabularInteractionState state)
     {
@@ -3510,19 +3543,20 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             RebuildGroupedRows();
         }
 
+        // Another search shows other rows: the numbers mean nothing any more.
+        scrollOffsetX = Math.Max(0f, state.ScrollOffsetX);
+        if (!IsFilteredByCaller && state.GlobalFilterText != (globalFilterBinding?.Value ?? ""))
+        {
+            return;
+        }
+
         selectedRowIdx = state.SelectedRowIndex < rowCount ? state.SelectedRowIndex : -1;
         anchorRow = state.AnchorRow < rowCount ? state.AnchorRow : -1;
 
         selectedRows.Clear();
         if (state.SelectedRows is { } rows)
         {
-            foreach (int row in rows)
-            {
-                if ((uint)row < (uint)rowCount)
-                {
-                    selectedRows.Add(row);
-                }
-            }
+            selectedRows.CopyFrom(rows, rowCount);
         }
 
         // Assigned to the fields, not through the clamping setters: the replacement node has not
@@ -3542,19 +3576,21 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     {
         int dataRow = MapRow(row);
         int colCount = Columns.Count;
-        int idx = dataRow * colCount + col;
+        var items = Items.Value;
 
+        // Another number of rows (rows added or deleted) starts it anew; that is rare.
         var cache = cellTextCache;
-        if (cache != null && (uint)idx < (uint)cache.Length)
+        if (cache == null || !cache.Fits(items.Count, colCount))
         {
-            var hit = cache[idx];
-            if (hit != null)
-            {
-                return hit;
-            }
+            cache = new CellTextCache(items.Count, colCount);
+            cellTextCache = cache;
         }
 
-        var items = Items.Value;
+        if (cache.Get(row, dataRow, col) is { } hit)
+        {
+            return hit;
+        }
+
         var item = items[dataRow];
         var column = Columns[col];
         string text;
@@ -3586,30 +3622,18 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             text = "";
         }
 
-        // Allocate or resize cache on first miss. Row count changes for a
-        // given data-source identity (add/delete rows) force a resize +
-        // full invalidate; this is rare and acceptable.
-        int needed = items.Count * colCount;
-        if (cache == null || cache.Length != needed)
-        {
-            cache = new string?[needed];
-            cellTextCache = cache;
-        }
-        if ((uint)idx < (uint)cache.Length)
-        {
-            cache[idx] = text;
-        }
+        cache.Set(row, dataRow, col, text);
         return text;
     }
 
     /// <summary>
-    /// Backing flat cell text cache. Populated lazily in GetCellText;
+    /// Backing cell text cache. Populated lazily in GetCellText;
     /// transferred across re-renders by the reconciler when Items reference
     /// is unchanged. Invalidated on edit commit, add/delete row.
     /// </summary>
-    internal string?[]? cellTextCache;
+    internal CellTextCache? cellTextCache;
 
-    string?[]? ITabularDataNode.CellTextCache
+    CellTextCache? ITabularDataNode.CellTextCache
     {
         get => cellTextCache;
         set => cellTextCache = value;
@@ -3624,7 +3648,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     /// </summary>
     public void InvalidateCellCache()
     {
-        cellTextCache.AsSpan().Clear();
+        cellTextCache?.Clear();
     }
 
     /// <summary>
@@ -3634,18 +3658,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     /// <param name="dataRow">Index into <see cref="Items"/>'s value list.</param>
     public void InvalidateCellCache(int dataRow)
     {
-        var cache = cellTextCache;
-        if (cache == null)
-        {
-            return;
-        }
-        int colCount = Columns.Count;
-        int start = dataRow * colCount;
-        if ((uint)start >= (uint)cache.Length)
-        {
-            return;
-        }
-        cache.AsSpan(start, colCount).Clear();
+        cellTextCache?.ClearRow(dataRow);
     }
 }
 

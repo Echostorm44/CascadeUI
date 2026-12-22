@@ -40,10 +40,11 @@ internal readonly record struct TabularInteractionState(
     SortDirection SortDirection,
     int SelectedRowIndex,
     int AnchorRow,
-    int[]? SelectedRows,
+    RowRangeSet? SelectedRows,
     float ScrollOffsetY,
     float ScrollOffsetX,
-    GridCellState? Cells = null);
+    GridCellState? Cells = null,
+    string GlobalFilterText = "");
 
 /// <summary>
 /// Resolves tabular column widths. Both tabular controls call this, so the two cannot drift:

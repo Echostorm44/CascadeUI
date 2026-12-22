@@ -10490,6 +10490,21 @@ internal sealed partial class NodePainter
             return;
         }
 
+        // Rented, not kept: a cell can hold a table of its own.
+        float[] colWidths = System.Buffers.ArrayPool<float>.Shared.Rent(tdn.ColumnCount);
+        try
+        {
+            PaintTabularData(tdn, node, bounds, colWidths);
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<float>.Shared.Return(colWidths);
+        }
+    }
+
+    private void PaintTabularData(ITabularDataNode tdn, Node node, Rect bounds, float[] colWidths)
+    {
+
         // Record absolute bounds for input hit-testing
         tdn.AbsoluteBounds = new Rect(absoluteX, absoluteY, bounds.Width, bounds.Height);
 
@@ -10548,7 +10563,7 @@ internal sealed partial class NodePainter
         bool tableFocused = ReferenceEquals(FocusManager.FocusedElement, node);
 
         // Column widths (hidden columns get 0), shared with the hit tests and the accessibility tree.
-        float[] colWidths = TabularRowGeometry.ScaledColumnWidths(tdn, bounds.Width);
+        TabularRowGeometry.FillScaledColumnWidths(tdn, bounds.Width, colWidths);
 
         // Draw outer border
         ctx.DrawRect(bounds, stroke: new Stroke(borderColor, 1f), radius: 4f);
@@ -10602,7 +10617,7 @@ internal sealed partial class NodePainter
             // Clip text to available area (leaving room for sort arrow if sorted)
             float textClipW = colWidths[c] - sortReserve;
             var textClip = ctx.PushClip(new Rect(colX, bounds.Y, MathF.Max(textClipW, 0f), headerHeight));
-            ctx.DrawText(headerStr, MathF.Round(textX), MathF.Round(bounds.Y + (headerHeight - headerFontSize) / 2f),
+            ctx.DrawText(headerStr, MathF.Round(textX), MathF.Round(bounds.Y + (headerHeight - textSize.Height) / 2f),
                 headerFontSize, headerText);
             textClip.Dispose();
 
@@ -10748,6 +10763,7 @@ internal sealed partial class NodePainter
             ctx.DrawRect(new Rect(bounds.X, headerBottom, bounds.Width, filterRowHeight), filterBg);
 
             float filterColX = bounds.X;
+            float filterTextHeight = ctx.MeasureText("Filter...", filterFontSize).Height;
             for (int c = 0; c < tdn.ColumnCount; c++)
             {
                 if (colWidths[c] <= 0f)
@@ -10770,7 +10786,7 @@ internal sealed partial class NodePainter
                 if (filterText.Length > 0)
                 {
                     ctx.DrawText(filterText, MathF.Round(inputX + 4f),
-                        MathF.Round(inputY + (inputH - filterFontSize) / 2f),
+                        MathF.Round(inputY + (inputH - filterTextHeight) / 2f),
                         filterFontSize, filterTextColor);
 
                     // Draw cursor if active
@@ -10800,7 +10816,7 @@ internal sealed partial class NodePainter
                 else if (!isActive)
                 {
                     ctx.DrawText("Filter...", MathF.Round(inputX + 4f),
-                        MathF.Round(inputY + (inputH - filterFontSize) / 2f),
+                        MathF.Round(inputY + (inputH - filterTextHeight) / 2f),
                         filterFontSize, filterPlaceholderColor);
                 }
                 else
@@ -10972,14 +10988,15 @@ internal sealed partial class NodePainter
 
                     // Group key text
                     float gTextX = chevronX + chevronSize + 8f;
-                    ctx.DrawText(groupKey, MathF.Round(gTextX), MathF.Round(currentY + (groupHeaderHeight - headerFontSize) / 2f),
+                    var keySize = ctx.MeasureText(groupKey, headerFontSize);
+                    float gTextY = MathF.Round(currentY + (groupHeaderHeight - keySize.Height) / 2f);
+                    ctx.DrawText(groupKey, MathF.Round(gTextX), gTextY,
                         headerFontSize, groupTextColor);
 
                     // Count badge
                     string countStr = $"({groupRowCount})";
-                    var keySize = ctx.MeasureText(groupKey, headerFontSize);
                     ctx.DrawText(countStr, MathF.Round(gTextX + keySize.Width + 6f),
-                        MathF.Round(currentY + (groupHeaderHeight - headerFontSize) / 2f),
+                        gTextY,
                         headerFontSize, groupCountColor);
 
                     // Group header separator
@@ -11065,7 +11082,9 @@ internal sealed partial class NodePainter
             if (!hasRowDetail && tdn.RowCount > 0 && rowHeight > 0)
             {
                 startRow = Math.Max(0, (int)(scrollY / rowHeight) - tdn.VirtualizationBufferRows);
-                currentY = dataStartY + startRow * rowHeight - scrollY;
+
+                // Far down a long list a float has no fractions left; the difference is small again.
+                currentY = dataStartY + (float)(((double)startRow * rowHeight) - scrollY);
             }
 
             for (int r = startRow; r < tdn.RowCount; r++)
@@ -11140,27 +11159,22 @@ internal sealed partial class NodePainter
         // ── Scroll indicator (thin scrollbar track + thumb) ──────────
         if (tdn.MaxScrollOffsetY > 0)
         {
-            const float trackWidth = 4f;
+            // Wider under the pointer, where it can be dragged.
             const float trackMargin = 2f;
+            var scrollbar = tdn.Scrollbar ??= new TabularScrollbar(tdn);
+            scrollbar.Place(new Rect(bounds.Width - TabularScrollbar.HitWidth, dataStartY - bounds.Y, TabularScrollbar.HitWidth, dataAreaHeight));
+            bool isActive = scrollbar.IsHovered || scrollbar.IsDragged;
+            float trackWidth = isActive ? 7f : 4f;
             float trackX = bounds.Right - trackWidth - trackMargin;
-            float trackTop = dataStartY;
-            float trackHeight = dataAreaHeight;
 
             // Track background
-            var trackColor = theme.Colors.Border.Opacity(0.2f);
-            ctx.DrawRect(new Rect(trackX, trackTop, trackWidth, trackHeight), trackColor, radius: 2f);
+            var trackColor = theme.Colors.Border.Opacity(isActive ? 0.4f : 0.2f);
+            ctx.DrawRect(new Rect(trackX, dataStartY, trackWidth, dataAreaHeight), trackColor, radius: trackWidth / 2f);
 
             // Thumb
-            float contentH = tdn.TotalContentHeight;
-            float thumbHeight = Math.Max(20f, trackHeight * (dataAreaHeight / contentH));
-            float thumbRange = trackHeight - thumbHeight;
-            float thumbY = trackTop + (tdn.MaxScrollOffsetY > 0
-                ? thumbRange * (scrollY / tdn.MaxScrollOffsetY)
-                : 0);
-            var thumbColor = theme.Colors.TextMuted.Opacity(0.5f);
-            ctx.DrawRect(new Rect(trackX, thumbY, trackWidth, thumbHeight), thumbColor, radius: 2f);
+            var thumbColor = theme.Colors.TextMuted.Opacity(scrollbar.IsDragged ? 0.9f : isActive ? 0.7f : 0.5f);
+            ctx.DrawRect(new Rect(trackX, bounds.Y + scrollbar.ThumbTop, trackWidth, scrollbar.ThumbHeight), thumbColor, radius: trackWidth / 2f);
         }
-
         // ── Empty state: no rows to show ─────────────────────────────
         // "No matching rows" when a filter hid everything; a plain "No items"
         // when the grid is genuinely empty (previously nothing was drawn, leaving
@@ -11176,6 +11190,23 @@ internal sealed partial class NodePainter
             float emptyY = headerBottom + 24f;
             ctx.DrawText(emptyMsg, MathF.Round(emptyX), MathF.Round(emptyY), cellFontSize, emptyColor);
         }
+
+        if (tdn.IsSelectDropdownOpen || tdn.IsDatePopupOpen || tdn.IsColumnChooserOpen || tdn.ReorderDragIndex >= 0)
+        {
+            DeferTabularOverlays(tdn, bounds, colWidths, rowHeight, headerHeight);
+        }
+    }
+
+    /// <summary>
+    /// Queues what a table has open over its rows. Apart from the painting of the rows because what
+    /// the overlays capture would otherwise be allocated on every frame, open or not.
+    /// </summary>
+    private void DeferTabularOverlays(ITabularDataNode tdn, Rect bounds, float[] colWidths, float rowHeight, float headerHeight)
+    {
+        const float headerFontSize = 12f;
+        var headerBg = theme.Colors.SurfaceAlt;
+        var headerText = theme.Colors.Text;
+        var primaryColor = theme.Colors.Primary;
 
         // ── Deferred overlay rendering for select dropdown and date popup ──
         if (tdn.IsSelectDropdownOpen)
@@ -11260,7 +11291,7 @@ internal sealed partial class NodePainter
                 // Draw ghost header text
                 var textSize = ctx.MeasureText(ghostHeader, headerFontSize);
                 float textX = capturedGhostX + (capturedGhostW - textSize.Width) / 2f;
-                float textY = capturedGhostY + (capturedGhostH - headerFontSize) / 2f;
+                float textY = capturedGhostY + (capturedGhostH - textSize.Height) / 2f;
                 ctx.DrawText(ghostHeader, MathF.Round(textX), MathF.Round(textY),
                     headerFontSize, headerText.Opacity(0.7f));
 
@@ -11417,7 +11448,7 @@ internal sealed partial class NodePainter
 
                     string editText = tdn.EditBuffer;
                     var editTextColor = new ColorValue("#1A1A1A");
-                    float textY = MathF.Round(editRect.Y + (editRect.Height - cellFontSize) / 2f);
+                    float textY = MathF.Round(rowY + (rowHeight - ctx.MeasureText(editText.Length > 0 ? editText : "0", cellFontSize).Height) / 2f);
                     float textX = editRect.X + 4f;
 
                     if (!string.IsNullOrEmpty(editText))
@@ -11445,7 +11476,7 @@ internal sealed partial class NodePainter
                         _ => colX + pad
                     };
 
-                    ctx.DrawText(cellStr, MathF.Round(textX), MathF.Round(rowY + (rowHeight - cellFontSize) / 2f),
+                    ctx.DrawText(cellStr, MathF.Round(textX), MathF.Round(rowY + (rowHeight - textSize.Height) / 2f),
                         cellFontSize, cellText);
                 }
             }
@@ -11758,7 +11789,7 @@ internal sealed partial class NodePainter
         string text = label.Text ?? "";
         var textSize = ctx.MeasureText(text, fs);
         float tx = cellX + pad;
-        float ty = cellY + (cellH - fs) / 2f;
+        float ty = cellY + (cellH - textSize.Height) / 2f;
         ctx.DrawText(text, MathF.Round(tx), MathF.Round(ty), fs, color, outline: label.OutlineStyle);
     }
 

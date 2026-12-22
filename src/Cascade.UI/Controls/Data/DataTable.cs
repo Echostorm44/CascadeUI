@@ -51,6 +51,19 @@ internal interface ITabularDataNode
     /// </summary>
     void RestoreInteractionState(TabularInteractionState state);
 
+    /// <summary>Takes over what is typed in the filter row of the node this one replaces.</summary>
+    void AdoptFilters(ITabularDataNode old)
+    {
+    }
+
+    /// <summary>
+    /// Keeps the selection and the place on screen with their items when the node this one replaces
+    /// showed another list, if the control has a way to find them.
+    /// </summary>
+    void AdoptMovedRows(ITabularDataNode old)
+    {
+    }
+
     bool IsStriped { get; }
     float GetRowHeight();
 
@@ -154,12 +167,10 @@ internal interface ITabularDataNode
     // Items reference is unchanged; see Reconciler.TransferInteractiveState.
 
     /// <summary>
-    /// Backing flat cache indexed as [dataRow * ColumnCount + col]. A flat
-    /// array avoids the hashing/bucket overhead of a Dictionary on every
-    /// cell read during paint. Reconciler transfers this across re-renders
+    /// The texts of the rows drawn lately. Reconciler transfers this across re-renders
     /// when CellTextCacheKey is reference-equal between old and new instances.
     /// </summary>
-    string?[]? CellTextCache { get; set; }
+    CellTextCache? CellTextCache { get; set; }
 
     /// <summary>
     /// Identity of the data source the cache was built against. Reconciler
@@ -534,6 +545,9 @@ internal interface ITabularDataNode
     /// <summary>Current horizontal scroll offset in pixels.</summary>
     float ScrollOffsetX { get; set; }
 
+    /// <summary>The scrollbar, once the painter has drawn one.</summary>
+    TabularScrollbar? Scrollbar { get; set; }
+
     /// <summary>Maximum vertical scroll offset (TotalContentHeight - ViewportHeight).</summary>
     float MaxScrollOffsetY { get; }
 
@@ -772,7 +786,7 @@ public sealed class DataTable<T> : Node, ITabularDataNode
     internal int selectedRowIdx = -1;
     internal int hoveredRowIdx = -1;
     internal int[]? sortedIndices;
-    internal HashSet<int> selectedRows = new();
+    internal RowRangeSet selectedRows = new();
     internal int anchorRow = -1;
     internal int visibleRowCount;
 
@@ -1024,6 +1038,8 @@ public sealed class DataTable<T> : Node, ITabularDataNode
         get => scrollOffsetY;
         set => scrollOffsetY = Math.Clamp(value, 0f, ((ITabularDataNode)this).MaxScrollOffsetY);
     }
+
+    TabularScrollbar? ITabularDataNode.Scrollbar { get; set; }
 
     float ITabularDataNode.MaxScrollOffsetY =>
         Math.Max(0f, ((ITabularDataNode)this).TotalContentHeight - viewportHeight);
@@ -1397,7 +1413,7 @@ public sealed class DataTable<T> : Node, ITabularDataNode
             SortDirection: currentSortDirection,
             SelectedRowIndex: selectedRowIdx,
             AnchorRow: anchorRow,
-            SelectedRows: selectedRows.Count > 0 ? [.. selectedRows] : null,
+            SelectedRows: selectedRows.Count > 0 ? new RowRangeSet(selectedRows) : null,
             ScrollOffsetY: scrollOffsetY,
             ScrollOffsetX: 0f);
 
@@ -1421,13 +1437,7 @@ public sealed class DataTable<T> : Node, ITabularDataNode
         selectedRows.Clear();
         if (state.SelectedRows is { } rows)
         {
-            foreach (int row in rows)
-            {
-                if ((uint)row < (uint)rowCount)
-                {
-                    selectedRows.Add(row);
-                }
-            }
+            selectedRows.CopyFrom(rows, rowCount);
         }
 
         // Restored raw rather than through the clamping setter: the replacement node has not been
@@ -1441,16 +1451,17 @@ public sealed class DataTable<T> : Node, ITabularDataNode
     {
         int dataRow = MapRow(row);
         int colCount = Columns.Count;
-        int idx = dataRow * colCount + col;
 
         var cache = cellTextCache;
-        if (cache != null && (uint)idx < (uint)cache.Length)
+        if (cache == null || !cache.Fits(Items.Count, colCount))
         {
-            var hit = cache[idx];
-            if (hit != null)
-            {
-                return hit;
-            }
+            cache = new CellTextCache(Items.Count, colCount);
+            cellTextCache = cache;
+        }
+
+        if (cache.Get(row, dataRow, col) is { } hit)
+        {
+            return hit;
         }
 
         var item = Items[dataRow];
@@ -1488,29 +1499,18 @@ public sealed class DataTable<T> : Node, ITabularDataNode
             text = "";
         }
 
-        // Allocate or resize cache on first miss. Items count is stable for
-        // a given data-source identity (reconciler discards cache on Items
-        // replace), so we size once.
-        if (cache == null || cache.Length != Items.Count * colCount)
-        {
-            cache = new string?[Items.Count * colCount];
-            cellTextCache = cache;
-        }
-        if ((uint)idx < (uint)cache.Length)
-        {
-            cache[idx] = text;
-        }
+        cache.Set(row, dataRow, col, text);
         return text;
     }
 
     /// <summary>
-    /// Backing flat cell text cache. Populated lazily in GetCellText;
+    /// Backing cell text cache. Populated lazily in GetCellText;
     /// transferred across re-renders by the reconciler when Items reference
     /// is unchanged.
     /// </summary>
-    internal string?[]? cellTextCache;
+    internal CellTextCache? cellTextCache;
 
-    string?[]? ITabularDataNode.CellTextCache
+    CellTextCache? ITabularDataNode.CellTextCache
     {
         get => cellTextCache;
         set => cellTextCache = value;
@@ -1525,7 +1525,7 @@ public sealed class DataTable<T> : Node, ITabularDataNode
     /// </summary>
     public void InvalidateCellCache()
     {
-        cellTextCache.AsSpan().Clear();
+        cellTextCache?.Clear();
     }
 
     /// <summary>
@@ -1535,18 +1535,7 @@ public sealed class DataTable<T> : Node, ITabularDataNode
     /// <param name="dataRow">Index into <see cref="Items"/>.</param>
     public void InvalidateCellCache(int dataRow)
     {
-        var cache = cellTextCache;
-        if (cache == null)
-        {
-            return;
-        }
-        int colCount = Columns.Count;
-        int start = dataRow * colCount;
-        if ((uint)start >= (uint)cache.Length)
-        {
-            return;
-        }
-        cache.AsSpan(start, colCount).Clear();
+        cellTextCache?.ClearRow(dataRow);
     }
 }
 

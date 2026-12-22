@@ -167,7 +167,7 @@ internal static class TabularNavigation
     /// by group when grouped — rows of a collapsed group included, where the group sits — else
     /// display order. What copy, cut and the grid's selection snapshot walk.
     /// </summary>
-    internal static void AddSelectedRowsInScreenOrder(ITabularDataNode tdn, HashSet<int> selected, int single, List<int> into)
+    internal static void AddSelectedRowsInScreenOrder(ITabularDataNode tdn, RowRangeSet selected, int single, List<int> into)
     {
         int rowCount = tdn.RowCount;
         if (selected.Count == 0)
@@ -182,31 +182,18 @@ internal static class TabularNavigation
 
         if (!tdn.IsGrouped)
         {
-            if (selected.Count * 4 < rowCount)
+            foreach (int row in selected)
             {
-                foreach (int row in selected)
+                if (row >= rowCount)
                 {
-                    if ((uint)row < (uint)rowCount)
-                    {
-                        into.Add(row);
-                    }
+                    break;
                 }
 
-                into.Sort();
-                return;
-            }
-
-            for (int row = 0; row < rowCount; row++)
-            {
-                if (selected.Contains(row))
-                {
-                    into.Add(row);
-                }
+                into.Add(row);
             }
 
             return;
         }
-
         for (int g = 0; g < tdn.GroupCount; g++)
         {
             int count = tdn.GetGroupRowCount(g);
@@ -227,7 +214,7 @@ internal static class TabularNavigation
     /// they are not on screen. Falls back to the display-index range when either end is not
     /// visible.
     /// </summary>
-    internal static void AddVisualRange(ITabularDataNode tdn, int anchor, int row, HashSet<int> into)
+    internal static void AddVisualRange(ITabularDataNode tdn, int anchor, int row, RowRangeSet into)
     {
         int a = PositionOf(tdn, anchor, out bool anchorHidden);
         int b = PositionOf(tdn, row, out bool rowHidden);
@@ -235,16 +222,18 @@ internal static class TabularNavigation
         {
             int lo = Math.Min(anchor, row);
             int hi = Math.Max(anchor, row);
-            for (int i = lo; i <= hi; i++)
-            {
-                into.Add(i);
-            }
-
+            into.AddRange(lo, hi + 1);
             return;
         }
 
         int from = Math.Min(a, b);
         int to = Math.Max(a, b);
+        if (!tdn.IsGrouped)
+        {
+            into.AddRange(from, to + 1);
+            return;
+        }
+
         for (int p = from; p <= to; p++)
         {
             into.Add(RowAt(tdn, p));

@@ -99,9 +99,16 @@ internal static class TabularRowGeometry
     /// </summary>
     internal static float[] ScaledColumnWidths(ITabularDataNode tdn, float tableWidth)
     {
+        float[] widths = new float[tdn.ColumnCount];
+        FillScaledColumnWidths(tdn, tableWidth, widths);
+        return widths;
+    }
+
+    /// <summary><see cref="ScaledColumnWidths"/> into an array of the caller's, at least as long as there are columns.</summary>
+    internal static void FillScaledColumnWidths(ITabularDataNode tdn, float tableWidth, float[] widths)
+    {
         // The row-action strip sits after the last column; columns resolve in what is left.
         float availableWidth = tableWidth - ActionStripWidth(tdn, tableWidth);
-        float[] widths = new float[tdn.ColumnCount];
         float total = 0f;
         const float sortIndicatorReserve = 5f + 3f; // arrowW + arrowGap
         for (int c = 0; c < tdn.ColumnCount; c++)
@@ -125,8 +132,6 @@ internal static class TabularRowGeometry
                 widths[c] = MathF.Floor(widths[c] * scale);
             }
         }
-
-        return widths;
     }
 
     /// <summary>

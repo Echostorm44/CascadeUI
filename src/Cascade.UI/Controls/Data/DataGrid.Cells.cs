@@ -11,7 +11,7 @@ public sealed partial class DataGrid<T>
     /// <summary>One rectangular block of selected cells: a set of display rows (null = every row) by a column span.</summary>
     internal sealed class CellBlock
     {
-        internal CellBlock(HashSet<int>? rows, int colA, int colB)
+        internal CellBlock(RowRangeSet? rows, int colA, int colB)
         {
             Rows = rows;
             ColA = colA;
@@ -19,7 +19,7 @@ public sealed partial class DataGrid<T>
         }
 
         /// <summary>The block's display rows, or null for every row (Ctrl+A, Ctrl+Space).</summary>
-        internal HashSet<int>? Rows { get; set; }
+        internal RowRangeSet? Rows { get; set; }
 
         /// <summary>The column the block is anchored at.</summary>
         internal int ColA { get; set; }
@@ -34,7 +34,7 @@ public sealed partial class DataGrid<T>
 
         internal CellBlock Clone()
         {
-            return new CellBlock(Rows is null ? null : new HashSet<int>(Rows), ColA, ColB);
+            return new CellBlock(Rows is null ? null : new RowRangeSet(Rows), ColA, ColB);
         }
     }
 
@@ -194,7 +194,7 @@ public sealed partial class DataGrid<T>
                 }
 
                 var block = cellBlocks[^1];
-                var rows = new HashSet<int>();
+                var rows = new RowRangeSet();
                 TabularNavigation.AddVisualRange(this, anchorRow, row, rows);
                 block.Rows = rows;
                 block.ColA = anchorCol;
@@ -206,7 +206,7 @@ public sealed partial class DataGrid<T>
 
             case CellSelectKind.AddExtend when haveAnchor && multi:
             {
-                var rows = new HashSet<int>();
+                var rows = new RowRangeSet();
                 TabularNavigation.AddVisualRange(this, anchorRow, row, rows);
                 cellBlocks.Add(new CellBlock(rows, anchorCol, column));
                 selectedRowIdx = row;
@@ -246,12 +246,9 @@ public sealed partial class DataGrid<T>
                 return;
             }
 
-            foreach (int r in block.Rows)
+            foreach (RowRange range in block.Rows.Ranges)
             {
-                if ((uint)r < (uint)rowCount)
-                {
-                    selectedRows.Add(r);
-                }
+                selectedRows.AddRange(range.Start, Math.Min(range.End, rowCount));
             }
         }
     }
@@ -259,11 +256,7 @@ public sealed partial class DataGrid<T>
     private void AddAllRows()
     {
         int rowCount = ((ITabularDataNode)this).RowCount;
-        selectedRows.EnsureCapacity(rowCount);
-        for (int r = 0; r < rowCount; r++)
-        {
-            selectedRows.Add(r);
-        }
+        selectedRows.AddRange(0, rowCount);
     }
 
     /// <summary>Pushes the newly selected row through the <c>Selected</c> binding and <c>OnSelect</c>, as a click does.</summary>
@@ -617,7 +610,7 @@ public sealed partial class DataGrid<T>
         for (int i = 0; i < blocks.Length; i++)
         {
             var block = cellBlocks[i];
-            blocks[i] = new CellBlockState(block.Rows is null ? null : [.. block.Rows], block.ColA, block.ColB);
+            blocks[i] = new CellBlockState(block.Rows is null ? null : new RowRangeSet(block.Rows), block.ColA, block.ColB);
         }
 
         return new GridCellState(currentCol, anchorCol, blocks, editingRow, editingCol, editBuffer, editCursorPos, editOriginal);
@@ -639,17 +632,11 @@ public sealed partial class DataGrid<T>
                 continue;
             }
 
-            HashSet<int>? rows = null;
+            RowRangeSet? rows = null;
             if (block.Rows is { } blockRows)
             {
-                rows = [];
-                foreach (int r in blockRows)
-                {
-                    if ((uint)r < (uint)rowCount)
-                    {
-                        rows.Add(r);
-                    }
-                }
+                rows = new RowRangeSet();
+                rows.CopyFrom(blockRows, rowCount);
             }
 
             cellBlocks.Add(new CellBlock(rows, block.ColA, block.ColB));
@@ -697,7 +684,7 @@ public sealed class GridSelection<T>
 }
 
 /// <summary>One cell block in a <see cref="GridCellState"/>.</summary>
-internal readonly record struct CellBlockState(int[]? Rows, int ColA, int ColB);
+internal readonly record struct CellBlockState(RowRangeSet? Rows, int ColA, int ColB);
 
 /// <summary>
 /// A grid's current cell, cell blocks and in-progress edit, carried to the node that replaces it

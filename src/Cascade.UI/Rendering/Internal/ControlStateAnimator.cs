@@ -256,6 +256,9 @@ internal static class ControlStateAnimator
     internal static bool ReducedMotion { get; set; }
 
     /// <summary>Ease curve used for color transitions in reduced motion mode.</summary>
+    // Asked for on every frame by every control that opens: made once.
+    private static readonly AnimationModel ClosingModel = AnimationModel.EaseOut(Duration.Ms(150));
+
     private static readonly AnimationModel ReducedMotionColorModel =
         AnimationModel.Ease(Duration.Ms(80));
 
@@ -464,8 +467,8 @@ internal static class ControlStateAnimator
         // repainting it for a few frames after it has visually closed — a flash that
         // reads as the popup reopening. Dismiss with a monotonic ease-out (output
         // stays within [0,1], no rebound) so the popup fades out cleanly.
-        var openingModel = openModel ?? AnimationModel.EaseOut(Duration.Ms(150));
-        var closingModel = AnimationModel.EaseOut(Duration.Ms(150));
+        var openingModel = openModel ?? ClosingModel;
+        var closingModel = ClosingModel;
         if (ReducedMotion)
         {
             openingModel = ReducedMotionColorModel;

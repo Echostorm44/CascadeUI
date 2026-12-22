@@ -151,6 +151,7 @@ internal sealed class EtchBackend : IDisposable
     // per draw call was ~40% of a canvas-heavy frame's garbage (Starfield: ~120 KB/frame).
     private readonly List<SceneOp> _opArena = new();
     private int _opArenaUsed;
+    private readonly GlyphOpArena _glyphArena = new();
 
     private SceneOp RentOp()
     {
@@ -303,6 +304,7 @@ internal sealed class EtchBackend : IDisposable
         Commands.Clear();
         _opArenaUsed = 0;
         GlyphCommands.Clear();
+        _glyphArena.Reset();
         _clipStack.Clear();
         _currentClipBounds = default;
         _compiledPaths.Clear();
@@ -772,16 +774,15 @@ internal sealed class EtchBackend : IDisposable
         {
             return;
         }
-        var ids = new ushort[glyphIds.Length];
-        glyphIds.CopyTo(ids);
-        var pos = new float[positions.Length];
-        for (int i = 0; i < positions.Length / 2; i++)
+        // A layer's recording outlives the frame, so its runs can't be used again in the next.
+        GlyphOp op = _activeLayerHandle.HasValue ? GlyphOpArena.New(glyphIds.Length) : _glyphArena.Rent(glyphIds.Length);
+        glyphIds.CopyTo(op.GlyphIds);
+        for (int i = 0; i < glyphIds.Length; i++)
         {
             var t = Vector2.Transform(new Vector2(positions[i * 2], positions[i * 2 + 1]), _currentTransform);
-            pos[i * 2] = t.X;
-            pos[i * 2 + 1] = t.Y;
+            op.Positions[i * 2] = t.X;
+            op.Positions[i * 2 + 1] = t.Y;
         }
-
         // Fade text with the enclosing PushOpacity scope (glyphs never become SceneOps,
         // so this is the only way opacity reaches them).
         if (_currentOpacity < 1f)
@@ -789,21 +790,16 @@ internal sealed class EtchBackend : IDisposable
             color = color.ScaleAlpha(_currentOpacity);
         }
 
-        AddGlyphCommand(new GlyphOp
-        {
-            GlyphIds = ids,
-            Positions = pos,
-            FontSize = fontSize,
-            FontHandle = fontHandle,
-            Color = color,
-            OutlineWidth = outlineWidth,
-            ScaleX = _currentTransform.M11,
-            ScaleY = _currentTransform.M22,
-            ClipBounds = _currentClipBounds,
-            HasClipBounds = _clipStack.Count > 0,
-        });
+        op.FontSize = fontSize;
+        op.FontHandle = fontHandle;
+        op.Color = color;
+        op.OutlineWidth = outlineWidth;
+        op.ScaleX = _currentTransform.M11;
+        op.ScaleY = _currentTransform.M22;
+        op.ClipBounds = _currentClipBounds;
+        op.HasClipBounds = _clipStack.Count > 0;
+        AddGlyphCommand(op);
     }
-
     // ════════════════════════════════════════════════════════════════
     // Layer texture compositing — Flutter-style retained layers
     // ════════════════════════════════════════════════════════════════

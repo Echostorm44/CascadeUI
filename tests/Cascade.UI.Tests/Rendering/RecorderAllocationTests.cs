@@ -44,6 +44,58 @@ public class RecorderAllocationTests
     }
 
     [Test]
+    public async Task TextThatMoves_IsDrawnWithoutAllocating_AndKeepsItsPlace()
+    {
+        using var provider = new EtchBackendProvider();
+        var backend = provider.Backend;
+        void Frame(float y, int runs)
+        {
+            provider.BeginFrame(200, 200);
+            for (int i = 0; i < runs; i++)
+            {
+                backend.DrawGlyphs(0, 1, [(ushort)i, 2, 3], [i, y, 10, y, 20, y], 12f, ColorValue.FromRgba(1, 1, 1));
+            }
+
+            backend.DrawGlyphs(0, 1, [7, 8], [1, y, 2, y], 12f, ColorValue.FromRgba(1, 0, 0));
+        }
+
+        Frame(1, 40);
+        Frame(2, 40);
+
+        // Beginning a frame has a small cost of its own: text must add nothing to it.
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Frame(3, 0);
+        long empty = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        Frame(3, 40);
+        long full = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(full).IsEqualTo(empty);
+
+        await Assert.That(backend.GlyphCommands.Count).IsEqualTo(41);
+        await Assert.That(backend.GlyphCommands.Take(40).Select((op, i) => op.GlyphIds[0] == i && op.Positions[0] == i && op.Positions[5] == 3f).All(isRight => isRight)).IsTrue();
+        await Assert.That(backend.GlyphCommands[40].GlyphIds.Length).IsEqualTo(2);
+        await Assert.That(backend.GlyphCommands[40].Color).IsEqualTo(ColorValue.FromRgba(1, 0, 0));
+    }
+
+    [Test]
+    public async Task TextInARetainedLayer_IsNotOverwrittenByTheNextFrame()
+    {
+        using var provider = new EtchBackendProvider();
+        var backend = provider.Backend;
+        provider.BeginFrame(200, 200);
+        ulong layer = backend.NextLayerHandle();
+        backend.PushLayerTexture(0, layer, 100, 100);
+        backend.DrawGlyphs(0, 1, [5, 6], [1, 2, 3, 4], 12f, ColorValue.FromRgba(1, 1, 1));
+        backend.PopLayerTexture(0, layer);
+        var kept = backend.LayerCaptures[layer].GlyphCommands[0];
+
+        provider.BeginFrame(200, 200);
+        backend.DrawGlyphs(0, 1, [8, 9], [9, 9, 9, 9], 12f, ColorValue.FromRgba(1, 1, 1));
+
+        await Assert.That(kept.GlyphIds[0]).IsEqualTo((ushort)5);
+        await Assert.That(kept.Positions[3]).IsEqualTo(4f);
+    }
+    [Test]
     public async Task DifferentStops_GetTheirOwnConversion()
     {
         GradientStop[] other = [new GradientStop(0, ColorValue.FromRgba(1, 1, 0)), new GradientStop(1, ColorValue.FromRgba(0, 1, 1))];

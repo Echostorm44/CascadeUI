@@ -10519,7 +10519,8 @@ internal sealed partial class NodePainter
         var stripeBg = theme.Colors.Surface;
         var stripeAltBg = theme.Colors.SurfaceAlt;
         var primaryColor = theme.Colors.Primary;
-        var selectedBg = primaryColor.Opacity(0.15f);
+        // Colours mix as light does, so on a light surface as much accent shows far less.
+        var selectedBg = primaryColor.Opacity(theme.Mode == ThemeMode.Dark ? 0.15f : 0.28f);
         var hoverBg = primaryColor.Opacity(0.08f);
         var sortIndicatorColor = theme.Colors.TextMuted;
         bool tabReducedMotion = ControlStateAnimator.ReducedMotion;
@@ -11680,6 +11681,12 @@ internal sealed partial class NodePainter
             float ringX = bounds.X + ringLeft;
             var ring = new Rect(ringX + 1f, rowY + 1f, Math.Max(0f, ringWidth - 2f), Math.Max(0f, rowHeight - 2f));
             ctx.DrawRect(ring, stroke: new Stroke(theme.Colors.Primary, 2f), radius: 3f);
+        }
+
+        // Where the keys are in a grid that selects rows, when the selection doesn't say so.
+        if (tableFocused && cellGrid is { CellNavigationEnabled: false } && r == tdn.SelectedRowIndex && (tdn.SelectedRowCount != 1 || !tdn.IsRowSelected(r)))
+        {
+            ctx.DrawRect(new Rect(bounds.X + 2f, rowY + 1f, Math.Max(0f, bounds.Width - 4f), Math.Max(0f, rowHeight - 2f)), stroke: new Stroke(theme.Colors.PrimaryText, 1f), radius: 3f);
         }
 
         if (rowActions is not null && actionsWidth > 0f)

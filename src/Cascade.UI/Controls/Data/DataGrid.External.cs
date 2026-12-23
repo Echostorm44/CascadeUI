@@ -221,7 +221,8 @@ public sealed partial class DataGrid<T>
 
     /// <summary>
     /// A selected row that was on screen stays where it was on screen. Without one, items in the same
-    /// order stay in place around the first that was shown, and in another order it begins at the top.
+    /// order stay in place around the first shown that is still there. It begins at the top in another order, when
+    /// nothing shown is there any more, as after a search, and when it was at the top before.
     /// </summary>
     private float ScrollOffsetAfter(DataGrid<T> before)
     {
@@ -233,14 +234,23 @@ public sealed partial class DataGrid<T>
             return Math.Max(0f, before.scrollOffsetY + ((selectedRowIdx - before.selectedRowIdx) * height));
         }
 
-        if (before.ShownSortColumn != ShownSortColumn || before.ShownSortDirection != ShownSortDirection)
+        if (before.scrollOffsetY <= 0f || before.ShownSortColumn != ShownSortColumn || before.ShownSortDirection != ShownSortDirection)
         {
             return 0f;
         }
 
         int first = (int)(before.scrollOffsetY / height);
-        int now = RowNow(before, first);
-        return now >= 0 ? Math.Max(0f, before.scrollOffsetY + ((now - first) * height)) : before.scrollOffsetY;
+        int last = first + (int)(before.viewportHeight / height);
+        for (int row = first; row <= last; row++)
+        {
+            int now = RowNow(before, row);
+            if (now >= 0)
+            {
+                return Math.Max(0f, before.scrollOffsetY + ((now - row) * height));
+            }
+        }
+
+        return 0f;
     }
 }
 

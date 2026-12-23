@@ -29,7 +29,13 @@ internal sealed partial class InputDispatcher
 
         if (evt.Key == Key.None)
         {
-            return evt.Character is { } ch && !ctrl && HandleGridTyping(tdn, cells, ch);
+            return evt.Character is { } ch && !ctrl && (HandleGridTyping(tdn, cells, ch) || TypeAhead(tdn, cells, ch));
+        }
+
+        // Within a word a space is one more letter, whatever else the key does.
+        if (evt.Key == Key.Space && mods == ModifierKeys.None && IsTypingAhead(tdn))
+        {
+            return TypeAhead(tdn, cells, ' ');
         }
 
         if (ctrl && !shift && evt.Key == Key.A)
@@ -200,12 +206,19 @@ internal sealed partial class InputDispatcher
     /// <summary>A grid with cell navigation off (<see cref="CellSelectionMode.RowOnly"/>): Shift extends the row selection.</summary>
     private bool HandleGridRowRangeKey(ITabularDataNode tdn, Key key, bool ctrl, bool shift)
     {
-        if (!shift || ctrl || tdn is not ITabularCellGrid cells)
+        if (!(shift || ctrl) || tdn is not ITabularCellGrid cells)
         {
             return false;
         }
 
         int row = tdn.SelectedRowIndex;
+        if (key == Key.Space && ctrl && row >= 0)
+        {
+            tdn.SelectRow(row, ctrl: true, shift);
+            RequestRepaint?.Invoke();
+            return true;
+        }
+
         int target = key switch
         {
             Key.Up => TabularNavigation.Step(tdn, row, -1),
@@ -221,7 +234,14 @@ internal sealed partial class InputDispatcher
             return false;
         }
 
-        return MoveCurrentCell(tdn, cells, target, -1, CellSelectKind.Extend);
+        if (ctrl && !shift)
+        {
+            cells.GoToRow(target);
+            AfterTabularNavigation(tdn);
+            return true;
+        }
+
+        return MoveCurrentCell(tdn, cells, target, -1, ctrl ? CellSelectKind.AddExtend : CellSelectKind.Extend);
     }
 
     /// <summary>

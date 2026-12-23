@@ -255,6 +255,25 @@ public class DataGridExternalTests
     }
 
     [Test]
+    [Arguments(0, 500, 0)]      // At the top it stays, though the first row is elsewhere now.
+    [Arguments(1000, 995, 5)]   // The first few on screen are gone, and the next one is where it was.
+    [Arguments(1000, 2000, 0)]  // Nothing on screen is left: other rows, seen from the first.
+    public async Task ItGoesOnFromWhatIsStillThere(int first, int gone, int now)
+    {
+        var grid = BuildGrid(Ascending());
+        ITabularDataNode table = grid;
+        Paint(grid);
+        table.ScrollOffsetY = first * RowHeight;
+        var next = BuildGrid(new Rows(RowCount - gone, index => index + gone), find: row => row.Id - gone);
+        Replace(grid, next);
+        await Assert.That(((ITabularDataNode)next).ScrollOffsetY).IsEqualTo(now * RowHeight);
+
+        // Rows put in front leave what is on screen where it is, but not at the top.
+        var more = BuildGrid(new Rows(RowCount + 10, index => index < 10 ? RowCount + index : index - 10), find: row => row.Id >= RowCount ? row.Id - RowCount : row.Id + 10);
+        Replace(grid, more);
+        await Assert.That(((ITabularDataNode)more).ScrollOffsetY).IsEqualTo((first == 0 ? 0 : first + 10) * RowHeight);
+    }
+    [Test]
     public async Task EveryRowIsSelectedWithoutReadingAny()
     {
         Rows rows = Ascending();

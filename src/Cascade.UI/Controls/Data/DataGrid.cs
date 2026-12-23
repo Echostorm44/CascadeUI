@@ -3042,6 +3042,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         RebuildGroupedRows();
 
         // Clear selection
+        areGivenRowsShown = false;
         selectedRowIdx = -1;
         selectedRows.Clear();
         anchorRow = -1;
@@ -3183,6 +3184,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         RebuildSortedIndices();
 
         // Clear selection since row indices changed
+        areGivenRowsShown = false;
         selectedRowIdx = -1;
         selectedRows.Clear();
         anchorRow = -1;
@@ -3323,7 +3325,12 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         {
             // The rows between anchor and row as they appear on screen: grouped, that is not the
             // display-index range (groups interleave display rows), and collapsed rows are skipped.
-            selectedRows.Clear();
+            // With Ctrl as well they are added to what is selected.
+            if (!ctrl)
+            {
+                selectedRows.Clear();
+            }
+
             TabularNavigation.AddVisualRange(this, anchorRow, row, selectedRows);
             selectedRowIdx = row;
         }
@@ -3344,6 +3351,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             anchorRow = row;
         }
 
+        TellSelectedRows();
         int dataRow = MapRow(row);
         if (dataRow >= 0 && dataRow < items.Count)
         {
@@ -3364,6 +3372,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     /// </summary>
     void ITabularDataNode.SyncSelectionFromBinding()
     {
+        ShowGivenRows();
         if (selectedBinding is not { } binding)
         {
             return;
@@ -3405,7 +3414,8 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             displayRow = dataIndex;
         }
 
-        if (displayRow < 0 || displayRow == selectedRowIdx)
+        // The current row may have moved away from the selected one, with Ctrl and an arrow.
+        if (displayRow < 0 || displayRow == selectedRowIdx || (selectedRows.Contains(displayRow) && !selectedRows.Contains(selectedRowIdx)))
         {
             return;
         }

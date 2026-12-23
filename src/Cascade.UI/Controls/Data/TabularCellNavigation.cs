@@ -57,6 +57,15 @@ internal interface ITabularCellGrid
     /// <summary>Ctrl+A: every row (and, in a range mode, every visible column).</summary>
     void SelectAllCells();
 
+    /// <summary>Whether typing where nothing is edited looks for a row.</summary>
+    bool HasTypeAhead { get; }
+
+    /// <summary>The first display row from <paramref name="from"/> on, and then from the first, that begins with <paramref name="text"/>, or -1.</summary>
+    int FindTyped(string text, int from);
+
+    /// <summary>Makes a row the current one and leaves the selection as it is.</summary>
+    void GoToRow(int row);
+
     /// <summary>Shift+Space: the current block's rows, every visible column.</summary>
     void SelectEntireRows();
 

@@ -156,6 +156,7 @@ public sealed partial class DataGrid<T>
             }
         }
 
+        TellSelectedRows();
         if (rowChanged)
         {
             NotifyRowSelected(row);
@@ -167,7 +168,11 @@ public sealed partial class DataGrid<T>
     {
         if (kind is CellSelectKind.Extend or CellSelectKind.AddExtend && anchorRow >= 0)
         {
-            selectedRows.Clear();
+            if (kind == CellSelectKind.Extend)
+            {
+                selectedRows.Clear();
+            }
+
             TabularNavigation.AddVisualRange(this, anchorRow, row, selectedRows);
             selectedRowIdx = row;
             return;
@@ -300,6 +305,8 @@ public sealed partial class DataGrid<T>
         {
             cellBlocks.Add(new CellBlock(null, TabularCellNavigation.FirstColumn(this), TabularCellNavigation.LastColumn(this)));
         }
+
+        TellSelectedRows();
     }
 
     void ITabularCellGrid.SelectEntireRows()
@@ -328,6 +335,7 @@ public sealed partial class DataGrid<T>
 
         cellBlocks[^1].Rows = null;
         RebuildSelectedRowsFromBlocks();
+        TellSelectedRows();
         return true;
     }
 

@@ -6872,6 +6872,26 @@ internal sealed partial class NodePainter
                 radius: t.ThumbRadius + ringOffset);
         }
 
+        // .PointerLabel: what a press here would choose, over the pointer; dragged, over the thumb.
+        if (slider.PointerLabelText is { } pointerText && !disabled)
+        {
+            PointerReach.Add(slider.AbsoluteBounds);
+            if (slider.IsPressed || slider.IsHovered)
+            {
+                var pointer = InputDispatcher.CurrentMousePosition;
+                var track = new Rect(absoluteX + trackBounds.X, absoluteY + trackBounds.Y, trackBounds.Width, trackBounds.Height);
+                float at = slider.IsPressed ? value : slider.ValueAt(track, pointer.X, pointer.Y);
+                float along = trackLength * (slider.Max > slider.Min ? (at - slider.Min) / (slider.Max - slider.Min) : 0f);
+                float across = Math.Max(thumbW, thumbH) / 2f;
+                var target = vertical
+                    ? new Rect(track.X, track.Bottom - along, track.Width, 0f)
+                    : new Rect(track.X + along, track.Y + (track.Height / 2f) - across, 0f, across * 2f);
+                string label = pointerText(at);
+                deferredOverlays ??= [];
+                deferredOverlays.Add(() => PaintTooltipOverlay(label, target));
+            }
+        }
+
         // Value label — springs in above the thumb (beside it on a vertical slider) on hover
         if (slider.ShowValueLabelValue && !disabled)
         {

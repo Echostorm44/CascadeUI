@@ -980,6 +980,12 @@ public sealed class AppWindow
         this.getWaylandWindow  = getWaylandWindow;
     }
 
+    /// <summary>
+    /// The window's HWND on Windows, for a system service that wants one (the media controls, a file dialog of
+    /// another library). Zero elsewhere, and before the window exists or after it is gone.
+    /// </summary>
+    public nint NativeHandle => getWin32Window()?.Handle ?? 0;
+
     // ── State ────────────────────────────────────────────────────────
 
     /// <summary>Whether the window is currently maximized. Reactive.</summary>

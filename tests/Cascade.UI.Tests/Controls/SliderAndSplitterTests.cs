@@ -55,6 +55,34 @@ public class SliderAndSplitterTests
     }
 
     [Test]
+    public async Task ItSaysWhatAPressWouldChoose()
+    {
+        List<float> asked = [];
+        float value = 20f;
+        using var app = new RenderHarness(() => new Column(children:
+        [
+            new Slider(new Bindable<float>(value, chosen => value = chosen), 0f, 100f)
+                .PointerLabel(at =>
+                {
+                    asked.Add(at);
+                    return $"{at:0}";
+                }),
+        ]));
+        app.Frame();
+        await Assert.That(asked).IsEmpty().Because("the pointer is elsewhere");
+
+        app.MoveMouse(294.5f, 16f);
+        app.Frame();
+        await Assert.That(asked[^1]).IsBetween(74f, 76f);
+        app.MoveMouse(1f, 16f);
+        app.Frame();
+        await Assert.That(asked[^1]).IsEqualTo(0f).Because("beside the track is its end");
+        await Assert.That(value).IsEqualTo(20f);
+        app.Click(200f, 16f);
+        await Assert.That(value).IsBetween(49f, 51f);
+    }
+
+    [Test]
     public async Task ADividerIsKeptWhereItWasLeft()
     {
         InputDispatcher.ForgetSplitViewPositions();

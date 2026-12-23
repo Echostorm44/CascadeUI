@@ -2394,14 +2394,20 @@ internal sealed partial class InputDispatcher
             return;
         }
 
-        // Focus the clicked node if it's focusable
-        var focusTarget = keepFocus ? null : FindFocusableNode(hitNode);
+        // Focus the clicked node if it's focusable, else the list it is a row of: a label in a row must not
+        // take from the list the focus that the arrow keys and Enter need.
+        var focusTarget = keepFocus ? null : FindFocusableNode(hitNode) ?? clickedList;
         if (focusTarget != null)
         {
             // Clear TagInput focus state if moving away from a TagInput
             if (FocusManager.FocusedElement is TagInput prevTag && !ReferenceEquals(prevTag, focusTarget))
             {
                 prevTag.IsFocused = false;
+            }
+            if (FocusManager.FocusedElement is MentionInput leftMention && !ReferenceEquals(leftMention, focusTarget))
+            {
+                leftMention.IsFocused = false;
+                leftMention.ClosePopup();
             }
 
             // Commit a pending NumberInput edit when focus moves to a different control.
@@ -9802,7 +9808,7 @@ internal sealed partial class InputDispatcher
             return;
         }
 
-        float value = slider.Snap(slider.Min + (pressed * (slider.Max - slider.Min)));
+        float value = slider.ValueAt(track, x, y);
         sliderDragStartValue = value;
         sliderValue = value;
         if (value != slider.Bind.Value)

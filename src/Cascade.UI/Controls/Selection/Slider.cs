@@ -47,6 +47,17 @@ public sealed class Slider : Node, IValidatable
 
     internal string? FormatString { get; set; }
     internal bool ShowValueLabelValue { get; set; }
+
+    internal Func<float, string>? PointerLabelText { get; set; }
+
+    /// <summary>The value a press at a point would give, on a track laid out in the same coordinates.</summary>
+    internal float ValueAt(Rect track, float x, float y)
+    {
+        bool vertical = OrientationValue == Orientation.Vertical;
+        float length = vertical ? track.Height : track.Width;
+        float along = length <= 0f ? 0f : (vertical ? track.Bottom - y : x - track.X) / length;
+        return Snap(Min + (along * (Max - Min)));
+    }
     internal bool ShowTicksValue { get; set; }
     internal Orientation OrientationValue { get; set; } = Orientation.Horizontal;
     internal float? WidthValue { get; set; }
@@ -177,6 +188,19 @@ public static class SliderExtensions
     public static Slider ShowValueLabel(this Slider slider, bool show = true)
     {
         slider.ShowValueLabelValue = show;
+        return slider;
+    }
+
+    /// <summary>
+    /// Says what a press would choose, in a tooltip that goes along with the pointer, and while the thumb is
+    /// dragged what it is at: the time in a song, say.
+    /// </summary>
+    /// <param name="slider">The slider.</param>
+    /// <param name="text">What to say of a value.</param>
+    public static Slider PointerLabel(this Slider slider, Func<float, string> text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        slider.PointerLabelText = text;
         return slider;
     }
 

@@ -40,6 +40,12 @@ internal sealed partial class InputDispatcher
     private Rect textAreaResizeStart;
     private float sliderDragStartValue;
 
+    /// <summary>What the slider was before the press, so that letting go of it unmoved says nothing.</summary>
+    private float sliderPressValue;
+
+    /// <summary>What it was last changed to, which its node may not show yet.</summary>
+    private float sliderValue;
+
     // RangeSlider drag state — which thumb (true = max, false = min)
     private bool rangeSliderDragIsMax;
     private float rangeSliderDragStartValue;
@@ -473,6 +479,7 @@ internal sealed partial class InputDispatcher
     private float splitDragStartFirstSize;
     private SplitOrientation splitDragOrientation;
     private int splitDragTargetIndex;
+    private SplitView? splitDragged;
 
     /// <summary>
     /// Persisted split view first-pane sizes (in pixels), keyed by layout traversal index.
@@ -494,6 +501,9 @@ internal sealed partial class InputDispatcher
     {
         return splitViewPositions.TryGetValue(layoutIndex, out float val) ? val : null;
     }
+
+    /// <summary>For tests: every divider is where its view asks for it again.</summary>
+    internal static void ForgetSplitViewPositions() => splitViewPositions.Clear();
 
     /// <summary>
     /// Callback to request a visual repaint when interaction state changes
@@ -856,6 +866,18 @@ internal sealed partial class InputDispatcher
             if (evt.Type == NativeMouseEventType.MouseUp)
             {
                 splitDividerDragging = false;
+                if (splitDragged?.LayoutData.SplitData is { } split && splitViewPositions.TryGetValue(splitDragTargetIndex, out float leftAt))
+                {
+                    // Within its limits, wherever the pointer went.
+                    Rect first = splitDragged.First.LayoutData.Bounds;
+                    Rect second = splitDragged.Second.LayoutData.Bounds;
+                    float total = splitDragOrientation == SplitOrientation.Horizontal ? first.Width + second.Width : first.Height + second.Height;
+                    leftAt = split.Within(leftAt, total);
+                    splitViewPositions[splitDragTargetIndex] = leftAt;
+                    split.Resized(leftAt);
+                }
+
+                splitDragged = null;
                 return;
             }
 
@@ -1027,6 +1049,10 @@ internal sealed partial class InputDispatcher
         // Where this event moved from: pan deltas and PointerEventArgs.Delta are measured against it.
         previousMousePosition = pointerPositionKnown ? lastMousePosition : new Point(evt.X, evt.Y);
         pointerPositionKnown = evt.Type != NativeMouseEventType.MouseLeave;
+        if (evt.Type is NativeMouseEventType.MouseMove or NativeMouseEventType.MouseLeave && PointerReach.IsCrossed(lastMousePosition, new Point(evt.X, evt.Y)))
+        {
+            RequestRepaint?.Invoke();
+        }
 
         lastMousePosition = new Point(evt.X, evt.Y);
         CurrentMousePosition = lastMousePosition;
@@ -2168,6 +2194,7 @@ internal sealed partial class InputDispatcher
             // When hitNode is a SplitView, the click landed in the divider gap
             // (child bounds fill their pane areas, so children aren't hit)
             splitDividerDragging = true;
+            splitDragged = sv;
             splitDragOrientation = sv.Orientation;
             splitDragTargetIndex = sv.LayoutIndex;
             if (sv.Orientation == SplitOrientation.Horizontal)
@@ -2300,6 +2327,12 @@ internal sealed partial class InputDispatcher
             sliderDragStartX = evt.X;
             sliderDragStartY = evt.Y;
             sliderDragStartValue = sl.Bind.Value;
+            sliderPressValue = sl.Bind.Value;
+            sliderValue = sl.Bind.Value;
+            if (evt.Button == NativeMouseButton.Left && sl is { IsDisabled: false, IsReadOnly: false })
+            {
+                PressSlider(sl, evt.X, evt.Y);
+            }
         }
 
         // Record range slider drag start state — pick nearest thumb
@@ -2773,6 +2806,11 @@ internal sealed partial class InputDispatcher
             reorderPendingCol = -1;
             reorderDragActive = false;
             RequestRepaint?.Invoke();
+        }
+
+        if (isMouseDown && pressedNode is Slider { IsDisabled: false, IsReadOnly: false } released && sliderValue != sliderPressValue)
+        {
+            released.OnCommitHandler?.Invoke(sliderValue);
         }
 
         var previousPressed = pressedNode;
@@ -9715,6 +9753,39 @@ internal sealed partial class InputDispatcher
         || IsNumberInput(node);
 
     /// <summary>
+    /// A press beside the thumb brings it to the pointer, and a drag goes on from there. On the thumb,
+    /// nothing moves until the pointer does.
+    /// </summary>
+    private void PressSlider(Slider slider, float x, float y)
+    {
+        bool vertical = slider.OrientationValue == Orientation.Vertical;
+        SliderTheme theme = ThemeSwitcher.Current.Slider;
+        float thumbAlong = vertical ? theme.ThumbHeight : theme.ThumbWidth;
+        Rect bounds = TryGetAbsoluteBounds(slider, out Rect live) ? live : slider.AbsoluteBounds;
+        Rect track = Slider.Geometry(vertical, slider.ShowTicksValue, bounds, thumbAlong, theme.TrackHeight).Track;
+        float length = vertical ? track.Height : track.Width;
+        if (length <= 0f || slider.Max <= slider.Min)
+        {
+            return;
+        }
+
+        float pressed = (vertical ? track.Bottom - y : x - track.X) / length;
+        float thumb = (slider.Bind.Value - slider.Min) / (slider.Max - slider.Min);
+        if (MathF.Abs(pressed - thumb) * length <= thumbAlong / 2f)
+        {
+            return;
+        }
+
+        float value = slider.Snap(slider.Min + (pressed * (slider.Max - slider.Min)));
+        sliderDragStartValue = value;
+        sliderValue = value;
+        if (value != slider.Bind.Value)
+        {
+            slider.Bind.OnChange(value);
+        }
+    }
+
+    /// <summary>
     /// Computes and applies a new slider value based on the current drag X position.
     /// Uses the delta from the drag-start X and the slider's rendered width to determine
     /// how far along the track the pointer is, then maps that to the value range.
@@ -9730,6 +9801,7 @@ internal sealed partial class InputDispatcher
         float delta = vertical ? sliderDragStartY - currentY : currentX - sliderDragStartX;
 
         float newValue = slider.Snap(sliderDragStartValue + delta * (slider.Max - slider.Min) / trackLength);
+        sliderValue = newValue;
         if (newValue != slider.Bind.Value)
         {
             slider.Bind.OnChange(newValue);
@@ -9761,6 +9833,7 @@ internal sealed partial class InputDispatcher
         if (next != slider.Bind.Value)
         {
             slider.Bind.OnChange(next);
+            slider.OnCommitHandler?.Invoke(next);
         }
         return true;
     }

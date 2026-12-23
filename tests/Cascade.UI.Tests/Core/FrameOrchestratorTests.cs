@@ -241,4 +241,32 @@ public class FrameOrchestratorTests
 
         await Assert.That(orchestrator.Animations).IsNotNull();
     }
+
+    private sealed class NestingComponent : Component
+    {
+        public static readonly CountingComponent Inner = new();
+
+        public int RenderCount { get; private set; }
+
+        protected override Node Render()
+        {
+            RenderCount++;
+            return new Column(children: [Inner]);
+        }
+    }
+
+    [Test]
+    public async Task AnotherThemeRendersEveryComponentAgain()
+    {
+        using var orchestrator = new FrameOrchestrator(() => { }, () => { });
+        orchestrator.MountRoot<NestingComponent>(800, 600);
+        var root = (NestingComponent)orchestrator.RootHost!.Component;
+        int inner = NestingComponent.Inner.RenderCount;
+        await Assert.That((root.RenderCount, inner)).IsEqualTo((1, 1));
+
+        orchestrator.HandleThemeChanged();
+        orchestrator.Tick();
+        await Assert.That(root.RenderCount).IsEqualTo(2);
+        await Assert.That(NestingComponent.Inner.RenderCount).IsGreaterThan(1);
+    }
 }

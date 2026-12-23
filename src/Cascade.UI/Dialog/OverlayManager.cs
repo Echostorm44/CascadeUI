@@ -415,6 +415,18 @@ internal sealed class OverlayManager
         }
     }
 
+    /// <summary>Calls <paramref name="action"/> with the component of every open overlay.</summary>
+    internal void ForEachHost(Action<ComponentHost> action)
+    {
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Host is { } host)
+            {
+                action(host);
+            }
+        }
+    }
+
     /// <summary>Marks the retained layers of every ScrollView inside the overlays for recapture.</summary>
     internal void MarkScrollLayersDirty()
     {

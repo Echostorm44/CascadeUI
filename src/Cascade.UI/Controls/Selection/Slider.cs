@@ -62,6 +62,7 @@ public sealed class Slider : Node, IValidatable
     ValidationState? IValidatable.ValidationState { get; set; }
     internal bool IsDisabled { get; set; }
     internal bool IsReadOnly { get; set; }
+    internal Action<float>? OnCommitHandler { get; set; }
 
     /// <summary>Window-space bounds from the last paint, for pointer math.</summary>
     internal Rect AbsoluteBounds { get; set; }
@@ -211,6 +212,18 @@ public static class SliderExtensions
     public static Slider ValidateOn(this Slider slider, ValidationTrigger trigger)
     {
         slider.ValidationTriggerMode = trigger;
+        return slider;
+    }
+
+    /// <summary>
+    /// Called with the value once the user has settled on it: when the thumb is let go, or after a key.
+    /// For what is too dear to do at every step of a drag, such as seeking.
+    /// </summary>
+    public static Slider OnCommit(this Slider slider, Action<float> handler)
+    {
+        ArgumentNullException.ThrowIfNull(slider);
+        ArgumentNullException.ThrowIfNull(handler);
+        slider.OnCommitHandler = handler;
         return slider;
     }
 

@@ -146,5 +146,6 @@ internal sealed class ScrollState
 /// </summary>
 [System.Text.Json.Serialization.JsonSerializable(typeof(PersistedWindowState))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(ScrollState))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(float))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(List<PersistedNavEntry>))]
 internal sealed partial class PersistenceJsonContext : System.Text.Json.Serialization.JsonSerializerContext;

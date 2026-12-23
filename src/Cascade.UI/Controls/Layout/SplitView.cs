@@ -175,7 +175,16 @@ public static class SplitViewExtensions
         return view;
     }
 
-    /// <summary>Persists the splitter position and collapsed state to local storage under the given key.</summary>
+    /// <summary>Called with the first pane's size in pixels when its divider is let go, for an app that keeps it itself.</summary>
+    public static SplitView OnResized(this SplitView view, Action<float> handler)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(handler);
+        EnsureSplitData(view).OnResized = handler;
+        return view;
+    }
+
+    /// <summary>Keeps where the user leaves the divider in <see cref="LocalStorage"/> under the given key, for the next start.</summary>
     public static SplitView PersistLayout(this SplitView view, string key)
     {
         ArgumentNullException.ThrowIfNull(view);

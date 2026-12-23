@@ -195,6 +195,18 @@ public static class App
         }
     }
 
+    private static void OnUiThread(Action action)
+    {
+        if (Dispatcher.IsOnUiThread)
+        {
+            action();
+        }
+        else
+        {
+            Dispatcher.Post(action);
+        }
+    }
+
     private static void RunWindows<TRoot>(AppConfig config) where TRoot : Component, new()
     {
         // Single-instance gate. If another instance is already running, forward
@@ -282,15 +294,19 @@ public static class App
             // Apply the configured theme via ThemeSwitcher (FrameOrchestrator.Theme
             // reads from ThemeSwitcher.Current, so we must Apply() first).
             var appliedTheme = config.Theme ?? new FluentTheme();
+            if (appliedTheme.Mode == ThemeMode.System && config.ThemeMode != ThemeMode.System)
+            {
+                appliedTheme = appliedTheme.WithMode(config.ThemeMode);
+            }
+
             {
                 ThemeSwitcher.Apply(appliedTheme);
-                ThemeSwitcher.SetDarkMode(appliedTheme.Mode == ThemeMode.Dark);
-
-                // Set Windows title bar to match the theme mode
-                if (OperatingSystem.IsWindows())
+                if (appliedTheme.Mode != ThemeMode.System)
                 {
-                    window.SetDarkTitleBar(appliedTheme.Mode == ThemeMode.Dark);
+                    ThemeSwitcher.SetDarkMode(appliedTheme.Mode == ThemeMode.Dark);
                 }
+
+                window.SetDarkTitleBar(ThemeSwitcher.IsDarkMode);
             }
 
             orchestrator.BeginFrameCallback = () =>
@@ -306,6 +322,13 @@ public static class App
                 gpu.EndFrame(frameHandle);
             };
         }
+
+        // Another theme, or the same one gone dark: the title bar and everything in the window follow.
+        using IDisposable themeSubscription = ThemeSwitcher.Subscribe(() => OnUiThread(() =>
+        {
+            window.SetDarkTitleBar(ThemeSwitcher.IsDarkMode);
+            orchestrator.HandleThemeChanged();
+        }));
 
         window.Destroyed = () =>
         {
@@ -378,6 +401,7 @@ public static class App
             {
                 // The caret blink rate or timeout may have changed; a blinking caret picks it up on its next frame.
                 Win32CaretSettings.Refresh();
+                ThemeSwitcher.FollowSystem();
                 orchestrator.Input.RequestRepaint?.Invoke();
             }
             else if (msg == Win32.WM_HOTKEY)
@@ -1671,7 +1695,7 @@ public sealed class AppConfig
     /// <summary>
     /// Whether the UI follows light, dark, or the OS setting. A theme constructed with an
     /// explicit mode (e.g. <c>new AppleTheme(ThemeMode.Dark)</c>) already carries its own
-    /// mode; this is the fallback when the theme defers to the app.
+    /// mode; one in <see cref="ThemeMode.System"/> takes this one, and by default follows the OS.
     /// </summary>
     public ThemeMode ThemeMode { get; set; } = ThemeMode.System;
 

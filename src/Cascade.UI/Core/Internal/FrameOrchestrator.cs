@@ -600,6 +600,35 @@ internal sealed class FrameOrchestrator : IDisposable
     }
 
     /// <summary>
+    /// Another theme, or the same one light instead of dark: every component renders again, for any of
+    /// them may have read a colour, and the whole window is laid out and painted. On the UI thread.
+    /// </summary>
+    internal void HandleThemeChanged()
+    {
+        if (disposed || rootHost is null)
+        {
+            return;
+        }
+
+        cachedDefaultFontPath = null;
+        cachedSemiBoldFontPath = null;
+        semiBoldResolved = false;
+        retainedFrameValid = false;
+        MarkDirtyWithChildren(rootHost);
+        overlays.ForEachHost(MarkDirtyWithChildren);
+        OnFrameRequested();
+    }
+
+    private void MarkDirtyWithChildren(ComponentHost host)
+    {
+        renderScheduler.MarkDirty(host);
+        foreach (ComponentHost child in host.ChildHosts.Values)
+        {
+            MarkDirtyWithChildren(child);
+        }
+    }
+
+    /// <summary>
     /// Called when the window is resized. Triggers a re-layout and repaint.
     /// </summary>
     internal void HandleResize(float width, float height)

@@ -239,6 +239,10 @@ internal sealed partial class NodePainter
         this.deltaTime = deltaTime;
     }
 
+    /// <summary>The long texts of tables, cut to their columns.</summary>
+    private readonly ShortenedTexts shortenedTexts = new();
+    private Func<string, float, float>? measureWidth;
+
     /// <summary>
     /// Resets per-frame mutable state so the painter can be pooled across
     /// ticks. The <see cref="DrawContext"/> reference itself is stable — its
@@ -255,6 +259,7 @@ internal sealed partial class NodePainter
         currentViewportBottom = float.PositiveInfinity;
         skipAnimations = false;
         deferredOverlays?.Clear();
+        PointerReach.Clear();
     }
 
     /// <summary>
@@ -6833,6 +6838,7 @@ internal sealed partial class NodePainter
 
                 // Glow starts at 80px distance, maxes at 0
                 float maxDist = 80f;
+                PointerReach.Add(new Rect(thumbCenterX - maxDist, thumbCenterY - maxDist, maxDist * 2f, maxDist * 2f));
                 float proximity = Math.Clamp(1f - dist / maxDist, 0f, 1f);
                 glowOpacity = proximity * 0.12f;
             }
@@ -6843,11 +6849,6 @@ internal sealed partial class NodePainter
                 ctx.DrawCircle(thumbBounds.Center,
                     glowRadius + glowPad,
                     fill: theme.Colors.Primary.Opacity(glowOpacity));
-
-                if (!slider.IsPressed && glowOpacity > 0.01f)
-                {
-                    ControlStateAnimator.SignalActiveTransition();
-                }
             }
         }
 
@@ -8407,6 +8408,7 @@ internal sealed partial class NodePainter
                 ? MathF.Abs(mousePos.X - absDivCX)
                 : MathF.Abs(mousePos.Y - absDivCY);
             proximity = Math.Clamp(1f - dist / 40f, 0f, 1f);
+            PointerReach.Add(new Rect(absoluteX + dividerX - 40f, absoluteY + dividerY - 40f, dividerW + 80f, dividerH + 80f));
         }
 
         // Divider background (brightens with proximity) — uses theme border color
@@ -8438,11 +8440,6 @@ internal sealed partial class NodePainter
                 ctx.DrawRect(new Rect(cx + i * 6f - dotSize / 2f, cy - dotSize / 2f, dotSize, dotSize),
                     gripColor, radius: dotSize / 2f);
             }
-        }
-
-        if (proximity > 0.01f)
-        {
-            ControlStateAnimator.SignalActiveTransition();
         }
 
         using (ctx.PushClip(secondPaneBounds))
@@ -11511,6 +11508,12 @@ internal sealed partial class NodePainter
                     string cellStr = tdn.GetCellText(r, c);
                     var alignment = tdn.GetColumnAlignment(c);
                     var textSize = ctx.MeasureText(cellStr, cellFontSize);
+                    float textRoom = colWidths[c] - (2f * pad);
+                    if (textSize.Width > textRoom && textRoom > 0f)
+                    {
+                        cellStr = shortenedTexts.Fit(cellStr, textRoom, cellFontSize, measureWidth ??= (text, size) => ctx.MeasureText(text, size).Width);
+                        textSize = ctx.MeasureText(cellStr, cellFontSize);
+                    }
 
                     float textX = alignment switch
                     {

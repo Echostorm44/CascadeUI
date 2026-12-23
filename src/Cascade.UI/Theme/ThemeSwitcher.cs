@@ -8,9 +8,9 @@ namespace Cascade.UI;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Theme switching is explicit — the framework does not automatically
-/// select a theme based on the operating system. Developers who want
-/// platform-adaptive themes write that logic themselves:
+/// A theme in <see cref="ThemeMode.System"/> is light or dark as the system is, and changes with it
+/// while the app runs. Which theme is applied is explicit: developers who want another on each
+/// platform write that logic themselves:
 /// </para>
 /// <code>
 /// ThemeSwitcher.Apply(OperatingSystem.IsMacOS()
@@ -23,6 +23,9 @@ public static class ThemeSwitcher
     private static readonly object syncLock = new();
     private static CascadeTheme currentTheme = new FluentTheme();
     private static bool isDarkMode;
+
+    /// <summary>The applied theme that goes with the system, whose light or dark self is current; or null.</summary>
+    private static CascadeTheme? followsSystem;
     private static bool useHighContrast;
     private static volatile int version;
     private static readonly List<Action> listeners = [];
@@ -84,19 +87,47 @@ public static class ThemeSwitcher
     }
 
     /// <summary>
-    /// Applies a new theme, notifying all listeners to re-render.
+    /// Applies a new theme, notifying all listeners to re-render. One in <see cref="ThemeMode.System"/>
+    /// is applied as the system is, light or dark, and follows it until another theme is applied or
+    /// <see cref="SetDarkMode"/> is called.
     /// </summary>
     public static void Apply(CascadeTheme theme)
     {
         ArgumentNullException.ThrowIfNull(theme);
+        bool follows = theme.Mode == ThemeMode.System;
+        bool isSystemDark = follows && SystemAppearance.IsDark;
+        CascadeTheme resolved = follows ? theme.WithMode(isSystemDark ? ThemeMode.Dark : ThemeMode.Light) : theme;
         List<Action> snapshot;
         lock (syncLock)
         {
-            currentTheme = theme;
+            followsSystem = follows ? theme : null;
+            if (follows)
+            {
+                isDarkMode = isSystemDark;
+            }
+
+            currentTheme = resolved;
             version++;
             snapshot = [.. listeners];
         }
         NotifyListeners(snapshot);
+    }
+
+    /// <summary>Looks at the system's setting again, for a theme that follows it. Does nothing when it is the same.</summary>
+    internal static void FollowSystem()
+    {
+        CascadeTheme? follower;
+        bool wasDark;
+        lock (syncLock)
+        {
+            follower = followsSystem;
+            wasDark = isDarkMode;
+        }
+
+        if (follower is not null && SystemAppearance.IsDark != wasDark)
+        {
+            Apply(follower);
+        }
     }
 
     /// <summary>
@@ -107,6 +138,7 @@ public static class ThemeSwitcher
         List<Action> snapshot;
         lock (syncLock)
         {
+            followsSystem = null;
             if (isDarkMode == dark)
             {
                 return;
@@ -200,6 +232,7 @@ public static class ThemeSwitcher
             currentTheme = new FluentTheme();
             isDarkMode = false;
             useHighContrast = false;
+            followsSystem = null;
             version++;
             listeners.Clear();
         }

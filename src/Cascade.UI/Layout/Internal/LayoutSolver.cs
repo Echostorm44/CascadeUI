@@ -2682,6 +2682,27 @@ internal static class LayoutSolver
         return size;
     }
 
+    /// <summary>The first pane's size until its divider is dragged: as it was left the last time, or as asked for.</summary>
+    private static float FirstPaneSize(SplitView sv, float total, float dividerWidth)
+    {
+        SplitViewNodeData? data = sv.LayoutData.SplitData;
+        if (data?.PersistKey is { } key)
+        {
+            float kept = LocalStorage.Get(SplitViewNodeData.StoragePrefix + key, -1f, PersistenceJsonContext.Default.Single);
+            if (kept >= 0f)
+            {
+                return kept;
+            }
+        }
+
+        if (data?.FirstSizePixels is { } pixels)
+        {
+            return pixels;
+        }
+
+        return (total - dividerWidth) * (data?.FirstSizeDescriptor is { Kind: SplitSizeKind.Fraction } share ? share.Value : 0.5f);
+    }
+
     private static Size MeasureSplitView(SplitView sv, LayoutConstraints constraints)
     {
         const float dividerWidth = 6f;
@@ -2704,17 +2725,7 @@ internal static class LayoutSolver
             }
             else
             {
-                float firstFraction = 0.5f;
-                var data = sv.LayoutData.SplitData;
-                if (data?.FirstSizePixels is not null)
-                {
-                    firstFraction = data.FirstSizePixels.Value / totalW;
-                }
-                else if (data?.FirstSizeDescriptor is { Kind: SplitSizeKind.Fraction } desc)
-                {
-                    firstFraction = desc.Value;
-                }
-                firstW = (totalW - dividerWidth) * firstFraction;
+                firstW = FirstPaneSize(sv, totalW, dividerWidth);
             }
 
             // Apply min/max constraints
@@ -2774,17 +2785,7 @@ internal static class LayoutSolver
             }
             else
             {
-                float firstFraction = 0.5f;
-                var data = sv.LayoutData.SplitData;
-                if (data?.FirstSizePixels is not null)
-                {
-                    firstFraction = data.FirstSizePixels.Value / totalH;
-                }
-                else if (data?.FirstSizeDescriptor is { Kind: SplitSizeKind.Fraction } desc)
-                {
-                    firstFraction = desc.Value;
-                }
-                firstH = (totalH - dividerWidth) * firstFraction;
+                firstH = FirstPaneSize(sv, totalH, dividerWidth);
             }
 
             // Apply min/max constraints

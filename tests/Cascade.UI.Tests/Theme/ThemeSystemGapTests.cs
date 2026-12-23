@@ -269,4 +269,42 @@ public class ThemeSystemGapTests
 
         await Assert.That(HighContrastDetector.IsHighContrastEnabled).IsFalse();
     }
+
+    // ── A theme that goes with the system ───────────────────────────
+
+    [Test]
+    [NotInParallel]
+    public async Task AThemeInSystemModeIsAsTheSystemIsAndGoesWithIt()
+    {
+        try
+        {
+            SystemAppearance.Override = true;
+            ThemeSwitcher.Apply(new AppleTheme(ThemeMode.System));
+            await Assert.That(ThemeSwitcher.IsDarkMode).IsTrue();
+            await Assert.That(ThemeSwitcher.Current.Mode).IsEqualTo(ThemeMode.Dark);
+            await Assert.That(ThemeSwitcher.Current.Colors).IsEqualTo(AppleTokens.DarkColors);
+
+            int told = 0;
+            using IDisposable subscription = ThemeSwitcher.Subscribe(() => told++);
+            ThemeSwitcher.FollowSystem();
+            await Assert.That(told).IsEqualTo(0);
+
+            SystemAppearance.Override = false;
+            ThemeSwitcher.FollowSystem();
+            await Assert.That(told).IsEqualTo(1);
+            await Assert.That(ThemeSwitcher.IsDarkMode).IsFalse();
+            await Assert.That(ThemeSwitcher.Current.Colors).IsEqualTo(AppleTokens.LightColors);
+
+            // One that is dark by itself stays dark.
+            ThemeSwitcher.Apply(new AppleTheme(ThemeMode.Dark));
+            ThemeSwitcher.SetDarkMode(true);
+            ThemeSwitcher.FollowSystem();
+            await Assert.That(ThemeSwitcher.Current.Mode).IsEqualTo(ThemeMode.Dark);
+        }
+        finally
+        {
+            SystemAppearance.Override = null;
+            ThemeSwitcher.Reset();
+        }
+    }
 }

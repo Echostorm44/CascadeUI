@@ -201,8 +201,8 @@ internal static class TabularAccessibility
             }
 
             position++;
-            string? sort = table.IsSortable && table.SortColumnIndex == c
-                ? table.SortDirectionValue == SortDirection.Descending ? "descending" : "ascending"
+            string? sort = table.IsSortable && table.GetSortPlace(c, out SortDirection direction) > 0
+                ? direction == SortDirection.Descending ? "descending" : "ascending"
                 : null;
             result.Add(new TabularHeaderInfo(c, position, table.GetColumnHeader(c), new Rect(tableBounds.X + left, tableBounds.Y, width, headerHeight), sort));
         }
@@ -312,7 +312,7 @@ internal static class TabularAccessibility
             bool editing = table.IsEditing && table.EditingRow == row && table.EditingCol == c;
             bool selected = cellGrid is { HasCellBlocks: true } ? cellGrid.IsCellSelected(row, c) : table.IsRowSelected(row);
             bool? isChecked = table.IsBoolColumn(c) ? table.GetBoolValue(row, c) : null;
-            string text = editing ? table.EditBuffer : table.GetCellText(row, c);
+            string text = editing ? table.EditBuffer : SpokenText(table, row, c);
             cells.Add(new TabularCellInfo(
                 c,
                 columnPosition,
@@ -326,6 +326,17 @@ internal static class TabularAccessibility
         }
 
         return new TabularRowInfo(row, position + 1, bounds, table.IsRowSelected(row), current, cells);
+    }
+
+    /// <summary>What a cell says: its text, and of stars how many of how many.</summary>
+    internal static string SpokenText(ITabularDataNode table, int row, int column)
+    {
+        if (table is ITabularRatings ratings && ratings.StarCount(column) is > 0 and int most)
+        {
+            return ratings.GetRating(row, column) is null ? "Not rated" : $"{table.GetCellText(row, column)} of {most} stars";
+        }
+
+        return table.GetCellText(row, column);
     }
 
     /// <summary>The state properties of a table element: its size and its current cell.</summary>

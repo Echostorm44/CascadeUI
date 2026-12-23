@@ -104,17 +104,21 @@ internal static class TabularRowGeometry
         return widths;
     }
 
+    /// <summary>What the arrow of a sorted column takes beside its header, with a number when there is more than one.</summary>
+    internal static float SortMarkWidth(int sortedColumns) => sortedColumns > 1 ? 16f : 8f;
+
     /// <summary><see cref="ScaledColumnWidths"/> into an array of the caller's, at least as long as there are columns.</summary>
     internal static void FillScaledColumnWidths(ITabularDataNode tdn, float tableWidth, float[] widths)
     {
         // The row-action strip sits after the last column; columns resolve in what is left.
         float availableWidth = tableWidth - ActionStripWidth(tdn, tableWidth);
         float total = 0f;
-        const float sortIndicatorReserve = 5f + 3f; // arrowW + arrowGap
+        int sortedColumns = tdn.IsSortable ? tdn.SortedColumnCount : 0;
+        float sortIndicatorReserve = SortMarkWidth(sortedColumns);
         for (int c = 0; c < tdn.ColumnCount; c++)
         {
             widths[c] = tdn.GetColumnWidth(c, availableWidth);
-            if (widths[c] > 0f && tdn.IsSortable && tdn.SortColumnIndex == c)
+            if (widths[c] > 0f && sortedColumns > 0 && tdn.GetSortPlace(c, out _) > 0)
             {
                 widths[c] += sortIndicatorReserve;
             }

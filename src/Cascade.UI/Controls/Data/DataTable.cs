@@ -102,8 +102,50 @@ internal interface ITabularDataNode
     /// <summary>Currently hovered row index, or -1 if no hover.</summary>
     int HoveredRowIndex { get; set; }
 
-    /// <summary>Applies a sort on the given column.</summary>
-    void ApplySort(int col);
+    /// <summary>What a click on a column's header does to the order; with Shift the column joins the ones sorted by already.</summary>
+    void ApplySort(int col, bool isAdding = false);
+
+    /// <summary>How many columns the rows are sorted by.</summary>
+    int SortedColumnCount => SortColumnIndex >= 0 ? 1 : 0;
+
+    /// <summary>Which of the columns sorted by this one is, from 1; 0 when it isn't one.</summary>
+    int GetSortPlace(int col, out SortDirection direction)
+    {
+        direction = SortDirectionValue;
+        return SortColumnIndex == col ? 1 : 0;
+    }
+
+    /// <summary>The menu of the header at a column, or beside them all (-1). Empty when it has none.</summary>
+    IReadOnlyList<ContextMenuItem> GetHeaderMenu(int col) => [];
+
+    /// <summary>Makes a column as wide as its texts.</summary>
+    void FitColumn(int col) { }
+
+    /// <summary>The user has finished changing the widths.</summary>
+    void NotifyLayoutChanged() { }
+
+    /// <summary>Takes over how the columns were arranged in the node this one replaces.</summary>
+    void AdoptColumnArrangement(ITabularDataNode old) { }
+
+    /// <summary>Whether the columns are those of the node this one replaces, in the same places.</summary>
+    bool HasColumnsOf(ITabularDataNode old) => ColumnCount == old.ColumnCount;
+
+    /// <summary>Another node shows the table from now on.</summary>
+    void ReplacedBy(ITabularDataNode next) { }
+
+    /// <summary>The node that shows the table now: this one, or what replaced it.</summary>
+    ITabularDataNode Latest => this;
+
+    /// <summary>Whether a row's texts are drawn fainter.</summary>
+    bool IsRowMuted(int row) => false;
+
+    /// <summary>An icon that takes the place of a cell's text, or null.</summary>
+    Icon? GetCellIcon(int row, int col) => null;
+
+    bool IsProgressColumn(int col) => false;
+
+    /// <summary>How far, from 0 to 1; NaN when there is nothing to show; null when it isn't such a column.</summary>
+    float? GetProgress(int row, int col) => null;
 
     /// <summary>Selects the given row with optional modifier key behavior.</summary>
     void SelectRow(int row, bool ctrl, bool shift);
@@ -1102,7 +1144,7 @@ public sealed class DataTable<T> : Node, ITabularDataNode
     float ITabularDataNode.MaxScrollOffsetX => 0;
     int? ITabularDataNode.MaxVisibleRows => null;
 
-    void ITabularDataNode.ApplySort(int col)
+    void ITabularDataNode.ApplySort(int col, bool isAdding)
     {
         if (!sortableEnabled)
         {

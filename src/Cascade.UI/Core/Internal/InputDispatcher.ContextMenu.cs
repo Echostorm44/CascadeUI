@@ -280,13 +280,32 @@ internal sealed partial class InputDispatcher
     /// </summary>
     private bool TryOpenTabularContextMenuAt(Node? hitNode, NativeMouseEvent evt)
     {
-        if (hitNode is not ITabularDataNode table || !table.HasRowContextMenu)
+        if (hitNode is not ITabularDataNode table)
         {
             return false;
         }
 
         var bounds = TableBounds(table);
         if (evt.X < bounds.X || evt.X >= bounds.Right)
+        {
+            return false;
+        }
+
+        if (evt.Y >= bounds.Y && evt.Y < bounds.Y + TabularRowGeometry.HeaderHeight(table))
+        {
+            var headerItems = table.GetHeaderMenu(HitTestTabularColumn(table, evt.X - bounds.X, bounds.Width));
+            if (headerItems.Count == 0)
+            {
+                return false;
+            }
+
+            FinishTabularInteraction(table);
+            OpenMenu(headerItems, MenuPlacement.AtPoint(new Point(evt.X, evt.Y)), highlightFirst: false, owner: null);
+            RequestRepaint?.Invoke();
+            return true;
+        }
+
+        if (!table.HasRowContextMenu)
         {
             return false;
         }

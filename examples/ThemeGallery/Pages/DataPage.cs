@@ -29,13 +29,21 @@ internal static class DataPage
         ], _ => { });
 
         return Section("DataGrid",
-            "Editable data grid with sortable columns, selection, and inline editing.",
+            "Editable data grid with sortable columns, selection, and inline editing. Right-click the header to arrange its columns; Shift-click sorts by several.",
             new DataGrid<SampleRow>(items,
             [
                 DataGridColumn<SampleRow>.Text("Name", r => r.Name, (r, v) => { r.Name = v; }),
                 DataGridColumn<SampleRow>.Text("Email", r => r.Email, (r, v) => { r.Email = v; }),
                 DataGridColumn<SampleRow>.Text("Role", r => r.Role, (r, v) => { r.Role = v; }),
-            ]).Height(220));
+                DataGridColumn<SampleRow>.Rating("Rating", r => r.Stars, (rows, stars) =>
+                {
+                    foreach (var row in rows)
+                    {
+                        row.Stars = stars;
+                    }
+                }),
+                DataGridColumn<SampleRow>.Progress("Setup", r => r.Name.Length / 5f).Width(110f),
+            ]).Sortable(true).HeaderMenu().ColumnReordering(true).MutedRows(r => !r.Active).Height(220));
     }
 
     // ── DataTable ────────────────────────────────────────────────────────
@@ -238,5 +246,6 @@ internal static class DataPage
         public string Email { get; set; } = email;
         public string Role { get; set; } = role;
         public bool Active { get; set; } = active;
+        public float? Stars { get; set; } = active ? 3.5f : null;
     }
 }

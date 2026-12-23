@@ -9,8 +9,6 @@ namespace Cascade.UI;
 /// <typeparam name="T">The row data type.</typeparam>
 public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGrid
 {
-    private readonly List<DataGridColumn<T>> columns;
-
     /// <summary>
     /// Creates an editable data grid.
     /// </summary>
@@ -21,14 +19,22 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         IReadOnlyList<DataGridColumn<T>> columns)
     {
         Items = items;
-        this.columns = new List<DataGridColumn<T>>(columns);
+        declaredColumns = [.. columns];
+        this.columns = [.. columns];
     }
 
     /// <summary>Two-way binding to the data source.</summary>
     public Bindable<IReadOnlyList<T>> Items { get; }
 
-    /// <summary>Column definitions.</summary>
-    public IReadOnlyList<DataGridColumn<T>> Columns => columns;
+    /// <summary>Column definitions, in the order they are shown in.</summary>
+    public IReadOnlyList<DataGridColumn<T>> Columns
+    {
+        get
+        {
+            EnsureArranged();
+            return columns;
+        }
+    }
 
     // ── Internal state ────────────────────────────────────────────────
 
@@ -290,7 +296,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         return this;
     }
 
-    /// <summary>Restores a saved column order.</summary>
+    /// <summary>The column order to begin with. What the user makes of it stays, as with <see cref="RestoreLayout"/>.</summary>
     public DataGrid<T> ColumnOrder(string[] order)
     {
         columnOrderValue = order;
@@ -460,15 +466,6 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     public DataGrid<T> MaxVisibleRows(int rows)
     {
         maxVisibleRows = Math.Max(1, rows);
-        return this;
-    }
-
-    // ── State persistence ─────────────────────────────────────────────
-
-    /// <summary>Restores a previously saved grid layout state.</summary>
-    public DataGrid<T> RestoreLayout(GridLayoutState state)
-    {
-        restoredLayout = state;
         return this;
     }
 
@@ -1743,6 +1740,10 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             runtimeColumnVisibility = remapped;
         }
 
+        // Widths are the column's, not the place's.
+        MoveEntry(columnWidthOverrides, fromIndex, toIndex);
+        MoveEntry(autoColumnWidths, fromIndex, toIndex);
+
         // Keep the sort indicator tracking the same logical column.
         sortColumnIdx = RemapReorderedIndex(sortColumnIdx, fromIndex, toIndex);
 
@@ -1759,6 +1760,28 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         {
             editingCol = RemapReorderedIndex(editingCol, fromIndex, toIndex);
         }
+
+        LayoutChanged();
+    }
+
+    private static void MoveEntry(float?[]? widths, int from, int to)
+    {
+        if (widths is null || from >= widths.Length || to >= widths.Length)
+        {
+            return;
+        }
+
+        float? moved = widths[from];
+        if (from < to)
+        {
+            Array.Copy(widths, from + 1, widths, from, to - from);
+        }
+        else
+        {
+            Array.Copy(widths, to, widths, to + 1, from - to);
+        }
+
+        widths[to] = moved;
     }
 
     /// <summary>
@@ -2610,7 +2633,8 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         {
             var col = Columns[c];
             order[c] = col.Header;
-            if (col.widthValue is { } w)
+            // Only widths the user chose: the others may be declared otherwise next time.
+            if (WidthOverride(c) is { } w)
             {
                 widths[col.Header] = w;
             }
@@ -2626,6 +2650,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
                 ? Columns[ShownSortColumn].Header
                 : null,
             SortDirectionValue = ShownSortColumn >= 0 ? ShownSortDirection : null,
+            Sort = ShownSort,
         };
     }
 
@@ -2640,38 +2665,15 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
 
         var layout = restoredLayout;
         restoredLayout = null;
+        isArranged = true;
+        PutInOrder(layout.ColumnOrder);
 
-        // Restore column order by reordering columns list to match saved order
-        var headerToCol = new Dictionary<string, DataGridColumn<T>>();
-        foreach (var col in Columns)
-        {
-            headerToCol[col.Header] = col;
-        }
-
-        var reordered = new List<DataGridColumn<T>>();
-        foreach (string header in layout.ColumnOrder)
-        {
-            if (headerToCol.TryGetValue(header, out var col))
-            {
-                reordered.Add(col);
-                headerToCol.Remove(header);
-            }
-        }
-        // Append any columns not in the saved order (new columns added since save)
-        foreach (var remaining in headerToCol.Values)
-        {
-            reordered.Add(remaining);
-        }
-
-        columns.Clear();
-        columns.AddRange(reordered);
-
-        // Restore column widths
+        // Restore column widths, on the grid and not in the caller's column definitions
         for (int c = 0; c < Columns.Count; c++)
         {
             if (layout.ColumnWidths.TryGetValue(Columns[c].Header, out float w))
             {
-                Columns[c].widthValue = w;
+                ((ITabularDataNode)this).SetColumnWidth(c, w);
             }
         }
 
@@ -2686,17 +2688,19 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         }
 
         // Restore sort state, unless the order is the caller's
-        if (!IsSortedByCaller && layout.SortColumn != null && layout.SortDirectionValue.HasValue)
+        if (!IsSortedByCaller)
         {
-            for (int c = 0; c < Columns.Count; c++)
+            if (layout.Sort.Count > 0)
             {
-                if (Columns[c].Header == layout.SortColumn)
-                {
-                    sortColumnIdx = c;
-                    currentSortDirection = layout.SortDirectionValue.Value;
-                    break;
-                }
+                SetSort(layout.Sort);
             }
+            else if (layout.SortColumn is not null && layout.SortDirectionValue is { } direction)
+            {
+                SetSort([new GridSort(layout.SortColumn, direction)]);
+            }
+
+            // The rows are put in that order when they are asked for.
+            isFilterStale |= sortColumnIdx >= 0;
         }
     }
 
@@ -2745,6 +2749,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return;
         }
         runtimeColumnVisibility[col] = !current;
+        LayoutChanged();
     }
 
     int ITabularDataNode.VisibleColumnCount
@@ -3160,44 +3165,21 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         return text;
     }
 
-    void ITabularDataNode.ApplySort(int col)
+    void ITabularDataNode.ApplySort(int col, bool isAdding)
     {
         if (!sortableEnabled)
         {
             return;
         }
 
+        GridSort[] wanted = SortAfterClick(ShownSort, Columns[col].Header, isAdding);
         if (IsSortedByCaller)
         {
-            RequestSort(col);
+            onSortRequested!(wanted);
             return;
         }
 
-        if (sortColumnIdx == col)
-        {
-            if (currentSortDirection == SortDirection.Ascending)
-            {
-                currentSortDirection = SortDirection.Descending;
-            }
-            else
-            {
-                // Third click on same column: clear sort
-                sortColumnIdx = -1;
-                sortedIndices = null;
-                selectedRowIdx = -1;
-                selectedRows.Clear();
-                anchorRow = -1;
-                ResetCellBlocks();
-                RebuildGroupedRows();
-                return;
-            }
-        }
-        else
-        {
-            sortColumnIdx = col;
-            currentSortDirection = SortDirection.Ascending;
-        }
-
+        SetSort(wanted);
         RebuildSortedIndices();
 
         // Clear selection since row indices changed
@@ -3208,6 +3190,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
 
         // Rebuild groups from new sort order
         RebuildGroupedRows();
+        LayoutChanged();
     }
 
     /// <summary>
@@ -3242,11 +3225,21 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             }
         }
 
-        var column = Columns[sortColumnIdx];
+        (DataGridColumn<T> Column, bool IsDescending)[] keys =
+            [.. ShownSort.Select(part => (columns[ColumnAt(part.Column)], part.Direction == SortDirection.Descending))];
         Array.Sort(sortedIndices, (a, b) =>
         {
-            int cmp = CompareSortValues(items[a], items[b], column);
-            return currentSortDirection == SortDirection.Ascending ? cmp : -cmp;
+            foreach (var (column, isDescending) in keys)
+            {
+                int cmp = CompareSortValues(items[a], items[b], column);
+                if (cmp != 0)
+                {
+                    return isDescending ? -cmp : cmp;
+                }
+            }
+
+            // Rows that are the same in all of that stay in the order the data has.
+            return a.CompareTo(b);
         });
     }
 
@@ -3265,6 +3258,14 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         if (column.textGetter != null)
         {
             return string.Compare(column.textGetter(itemA), column.textGetter(itemB), StringComparison.OrdinalIgnoreCase);
+        }
+        if (column.ratingGetter is not null)
+        {
+            return Nullable.Compare(column.ratingGetter(itemA), column.ratingGetter(itemB));
+        }
+        if (column.progressGetter is not null)
+        {
+            return column.progressGetter(itemA).CompareTo(column.progressGetter(itemB));
         }
         if (column.boolGetter != null)
         {
@@ -3574,6 +3575,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         new(
             SortColumnIndex: sortColumnIdx,
             SortDirection: currentSortDirection,
+            ThenSorts: thenSorts,
             SelectedRowIndex: selectedRowIdx,
             AnchorRow: anchorRow,
             SelectedRows: selectedRows.Count > 0 ? new RowRangeSet(selectedRows) : null,
@@ -3590,6 +3592,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         {
             sortColumnIdx = state.SortColumnIndex;
             currentSortDirection = state.SortDirection;
+            thenSorts = state.ThenSorts ?? [];
             RebuildSortedIndices();
             RebuildGroupedRows();
         }
@@ -3660,6 +3663,14 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         else if (column.boolGetter != null)
         {
             text = column.boolGetter(item) ? "true" : "false";
+        }
+        else if (column.ratingGetter is not null)
+        {
+            text = RatingText(column.ratingGetter(item));
+        }
+        else if (column.progressGetter is not null)
+        {
+            text = ProgressText(column.progressGetter(item));
         }
         else if (column.computeFunc != null)
         {
@@ -3737,6 +3748,11 @@ public sealed class DataGridColumn<T>
     internal Func<T, bool>? boolGetter;
     internal Action<T, bool>? boolSetter;
     internal Func<T, object>? computeFunc;
+    internal Func<T, float?>? ratingGetter;
+    internal Action<IReadOnlyList<T>, float?>? ratingSetter;
+    internal int starCount;
+    internal Func<T, float>? progressGetter;
+    internal Func<T, Icon?>? iconGetter;
     internal Func<T, Node>? displayRenderer;
     internal Func<T, Node>? editorRenderer;
     internal IReadOnlyList<object>? selectOptions;
@@ -3850,6 +3866,44 @@ public sealed class DataGridColumn<T>
         };
     }
 
+    /// <summary>
+    /// Creates a column of stars, half ones included. A click or a drag gives a row its stars, and the same
+    /// click again takes them away; on the current cell a digit does it, and plus and minus go by halves.
+    /// </summary>
+    /// <param name="get">The stars of an item, or null when it has none given.</param>
+    /// <param name="set">
+    /// Called with the items and their stars, null for none: one item for the pointer, every selected one for a key.
+    /// Null makes the column read-only. Changes come back into view when the items do, or with <see cref="DataGrid{T}.InvalidateCellCache()"/>.
+    /// </param>
+    /// <param name="stars">How many there are.</param>
+    public static DataGridColumn<T> Rating(string header, Func<T, float?> get, Action<IReadOnlyList<T>, float?>? set = null, int stars = 5)
+    {
+        ArgumentNullException.ThrowIfNull(get);
+        ArgumentOutOfRangeException.ThrowIfLessThan(stars, 1);
+        return new DataGridColumn<T>(header)
+        {
+            kind = DataColumnKind.Computed,
+            ratingGetter = get,
+            ratingSetter = set,
+            starCount = stars,
+            isReadOnly = true,
+            widthValue = RatingCell.Width(stars),
+        };
+    }
+
+    /// <summary>Creates a read-only column of bars.</summary>
+    /// <param name="get">How far an item is, from 0 to 1, or <see cref="float.NaN"/> for no bar.</param>
+    public static DataGridColumn<T> Progress(string header, Func<T, float> get)
+    {
+        ArgumentNullException.ThrowIfNull(get);
+        return new DataGridColumn<T>(header)
+        {
+            kind = DataColumnKind.Computed,
+            progressGetter = get,
+            isReadOnly = true,
+        };
+    }
+
     /// <summary>Creates a custom column with separate display and edit renderers.</summary>
     public static DataGridColumn<T> Custom(string header, Func<T, object> get, Action<T, object> set, Func<T, Node> render, Func<T, Node> editor)
     {
@@ -3906,6 +3960,17 @@ public sealed class DataGridColumn<T>
     public DataGridColumn<T> Resizable(bool enabled)
     {
         resizableValue = enabled;
+        return this;
+    }
+
+    /// <summary>
+    /// Shows an icon in place of the cell's text for the items it is given one for. The text is still
+    /// what is copied and what a screen reader says, so let it say the same.
+    /// </summary>
+    public DataGridColumn<T> CellIcon(Func<T, Icon?> icon)
+    {
+        ArgumentNullException.ThrowIfNull(icon);
+        iconGetter = icon;
         return this;
     }
 
@@ -4154,4 +4219,10 @@ public sealed class GridLayoutState
 
     /// <summary>Current sort direction.</summary>
     public SortDirection? SortDirectionValue { get; init; }
+
+    /// <summary>
+    /// Everything the rows are sorted by, the most significant first, beginning with <see cref="SortColumn"/>.
+    /// Empty when unsorted, and in a layout saved before there could be more than one; then <see cref="SortColumn"/> counts.
+    /// </summary>
+    public IReadOnlyList<GridSort> Sort { get; init; } = [];
 }

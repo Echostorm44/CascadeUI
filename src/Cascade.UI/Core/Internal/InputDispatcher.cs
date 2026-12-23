@@ -1356,6 +1356,8 @@ internal sealed partial class InputDispatcher
             }
         }
 
+        UpdateRatingPreview(hitNode, evt.X, evt.Y);
+
         // Update hovered row and column on DataGrid/DataTable
         if (hitNode is ITabularDataNode barTable)
         {
@@ -1420,6 +1422,7 @@ internal sealed partial class InputDispatcher
         // DataGrid column resize drag
         if (isMouseDown && columnResizeTdn != null)
         {
+            columnResizeTdn = columnResizeTdn.Latest;
             float delta = evt.X - columnResizeTdn.ResizeStartMouseX;
             float newWidth = columnResizeTdn.ResizeStartWidth + delta;
             columnResizeTdn.SetColumnWidth(columnResizeTdn.ResizingColumnIndex, newWidth);
@@ -1428,6 +1431,7 @@ internal sealed partial class InputDispatcher
         // DataGrid column reorder drag — activate after threshold
         else if (isMouseDown && columnReorderTdn != null)
         {
+            columnReorderTdn = columnReorderTdn.Latest;
             float dx = evt.X - reorderStartMouseX;
             float dy = evt.Y - reorderStartMouseY;
             float dist = MathF.Sqrt(dx * dx + dy * dy);
@@ -2149,6 +2153,11 @@ internal sealed partial class InputDispatcher
             }
         }
 
+        if (TryPressRating(hitNode, evt))
+        {
+            return;
+        }
+
         // DataGrid column resize — detect drag start on column border in header
         if (hitNode is ITabularDataNode tdnResize && evt.Button == NativeMouseButton.Left)
         {
@@ -2161,6 +2170,14 @@ internal sealed partial class InputDispatcher
                 int borderCol = HitTestColumnBorder(tdnResize, relX, tdnBounds.Width);
                 if (borderCol >= 0 && tdnResize.IsColumnResizable(borderCol))
                 {
+                    // A second click on the border sizes the column to its texts, as in Explorer.
+                    if (evt.ClickCount == 2)
+                    {
+                        tdnResize.FitColumn(borderCol);
+                        RequestRepaint?.Invoke();
+                        return;
+                    }
+
                     // Start column resize
                     tdnResize.ResizingColumnIndex = borderCol;
                     tdnResize.ResizeStartWidth = tdnResize.GetColumnWidth(
@@ -2765,10 +2782,18 @@ internal sealed partial class InputDispatcher
             swipeRawDx = 0f;
         }
 
+        TryReleaseRating();
+
         // Finish column resize drag
         if (columnResizeTdn != null)
         {
+            columnResizeTdn = columnResizeTdn.Latest;
             columnResizeTdn.ResizingColumnIndex = -1;
+            if (evt.X != columnResizeTdn.ResizeStartMouseX)
+            {
+                columnResizeTdn.NotifyLayoutChanged();
+            }
+
             columnResizeTdn = null;
             RequestRepaint?.Invoke();
 
@@ -2781,6 +2806,7 @@ internal sealed partial class InputDispatcher
         // Finish column reorder drag — commit if threshold was exceeded, else treat as sort click
         if (columnReorderTdn != null)
         {
+            columnReorderTdn = columnReorderTdn.Latest;
             if (reorderDragActive)
             {
                 int from = columnReorderTdn.ReorderDragIndex;
@@ -2799,7 +2825,7 @@ internal sealed partial class InputDispatcher
                 int col = reorderPendingCol;
                 if (col >= 0 && sortTdn.IsSortable && sortTdn.IsColumnSortable(col))
                 {
-                    sortTdn.ApplySort(col);
+                    sortTdn.ApplySort(col, isAdding: evt.Modifiers.HasFlag(ModifierKeys.Shift));
                 }
             }
             columnReorderTdn = null;
@@ -5961,7 +5987,7 @@ internal sealed partial class InputDispatcher
                 int col = HitTestTabularColumn(tdn, relX, bounds.Width);
                 if (col >= 0 && tdn.IsColumnSortable(col))
                 {
-                    tdn.ApplySort(col);
+                    tdn.ApplySort(col, isAdding: lastMouseModifiers.HasFlag(ModifierKeys.Shift));
                     RequestRepaint?.Invoke();
                 }
             }
@@ -6879,8 +6905,8 @@ internal sealed partial class InputDispatcher
         for (int c = 0; c < tdn.ColumnCount; c++)
         {
             colX += colWidths[c];
-            // Check if mouse is within tolerance of the right edge of this column
-            if (MathF.Abs(relX - colX) <= borderTolerance)
+            // Within tolerance of the right edge of this column, which a hidden one doesn't have
+            if (colWidths[c] > 0f && MathF.Abs(relX - colX) <= borderTolerance)
             {
                 return c;
             }

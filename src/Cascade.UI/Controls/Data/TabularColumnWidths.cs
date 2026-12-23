@@ -44,6 +44,7 @@ internal readonly record struct TabularInteractionState(
     float ScrollOffsetY,
     float ScrollOffsetX,
     GridCellState? Cells = null,
+    GridSort[]? ThenSorts = null,
     string GlobalFilterText = "");
 
 /// <summary>

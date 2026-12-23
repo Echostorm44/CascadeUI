@@ -271,7 +271,7 @@ internal sealed partial class UiaElement : IGridProvider, IGridItemProvider, ITa
 
                 return table.IsBoolColumn(column)
                     ? (table.GetBoolValue(row, column) ? "Yes" : "No")
-                    : table.GetCellText(row, column);
+                    : TabularAccessibility.SpokenText(table, row, column);
             }
         }
     }

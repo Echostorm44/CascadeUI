@@ -76,16 +76,6 @@ public sealed partial class DataGrid<T>
         { } sort => sort[0].Direction,
     };
 
-    /// <summary>Ascending, then descending, then the data's own order, as the grid's own sorting goes.</summary>
-    private void RequestSort(int col)
-    {
-        string header = Columns[col].Header;
-        GridSort[] wanted = externalSort is [var first, ..] && first.Column == header
-            ? first.Direction == SortDirection.Ascending ? [new GridSort(header, SortDirection.Descending)] : []
-            : [new GridSort(header, SortDirection.Ascending)];
-        onSortRequested!(wanted);
-    }
-
     private void RequestFilter()
     {
         var wanted = new List<GridColumnFilter>();
@@ -155,6 +145,7 @@ public sealed partial class DataGrid<T>
     /// </summary>
     private void EnsureFiltered()
     {
+        EnsureArranged();
         if (isFilterStale)
         {
             isFilterStale = false;

@@ -48,6 +48,11 @@ internal sealed partial class InputDispatcher
         int col = TabularCellNavigation.Clamp(tdn, cells.CurrentColumn);
         var kind = shift ? CellSelectKind.Extend : CellSelectKind.Replace;
 
+        if (HandleRatingKey(tdn, row, col, evt.Key, mods))
+        {
+            return true;
+        }
+
         switch (evt.Key)
         {
             case Key.Up:

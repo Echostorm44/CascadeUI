@@ -10573,6 +10573,8 @@ internal sealed partial class NodePainter
         using var columnsClip = ctx.PushClip(bounds);
         float columnsX = bounds.X - tdn.ScrollOffsetX;
 
+        int sortedColumns = tdn.SortedColumnCount;
+
         // Draw header text and sort indicators (each cell clipped to its column)
         float colX = columnsX;
         for (int c = 0; c < tdn.ColumnCount; c++)
@@ -10599,11 +10601,14 @@ internal sealed partial class NodePainter
             var textSize = ctx.MeasureText(headerStr, headerFontSize);
 
             // Only reserve sort arrow space on the column that is actually sorted
-            bool isSorted = tdn.SortColumnIndex == c;
+            int sortPlace = tdn.GetSortPlace(c, out SortDirection sortDirection);
+            bool isSorted = sortPlace > 0;
+            string? sortBadge = isSorted && sortedColumns > 1 && sortPlace <= SortBadges.Length ? SortBadges[sortPlace - 1] : null;
             float arrowSize = 2.5f;
             float arrowW = arrowSize * 2; // total chevron width (5px)
             float arrowGap = 3f; // gap between text and arrow
-            float sortReserve = isSorted ? arrowW + arrowGap : 0f;
+            float sortReserve = isSorted ? TabularRowGeometry.SortMarkWidth(sortedColumns) : 0f;
+            float badgeW = sortReserve - arrowW - arrowGap;
 
             float availTextW = MathF.Max(colWidths[c] - pad - sortReserve, 0f);
             float clampedTextW = MathF.Min(textSize.Width, availTextW);
@@ -10626,14 +10631,20 @@ internal sealed partial class NodePainter
             if (isSorted)
             {
                 float arrowAfterText = textX + clampedTextW + arrowGap;
-                float arrowMaxX = colX + colWidths[c] - arrowW - 1f;
+                float arrowMaxX = colX + colWidths[c] - arrowW - badgeW - 1f;
                 float arrowX = MathF.Min(arrowAfterText, arrowMaxX);
                 float arrowY = bounds.Y + headerHeight / 2f;
 
-                // Always draw ascending (up) chevron, rotate 180° for descending
-                float rotation = tabReducedMotion
-                    ? (sortDirTarget * 180f)
-                    : (sortDirT * 180f);
+                // Which of the sorted columns it is
+                if (sortBadge is not null)
+                {
+                    var badgeSize = ctx.MeasureText(sortBadge, SortBadgeFontSize);
+                    ctx.DrawText(sortBadge, arrowX + arrowW + 2f, MathF.Round(arrowY - (badgeSize.Height / 2f)), SortBadgeFontSize, sortIndicatorColor);
+                }
+
+                // Always draw ascending (up) chevron, rotate 180° for descending. The first turns.
+                float turned = sortPlace > 1 ? (sortDirection == SortDirection.Descending ? 1f : 0f) : tabReducedMotion ? sortDirTarget : sortDirT;
+                float rotation = turned * 180f;
                 var arrowCenter = new Point(arrowX + arrowSize, arrowY);
                 using var sortRotate = ctx.PushRotate(
                     Angle.Degrees(rotation), arrowCenter);
@@ -11364,6 +11375,58 @@ internal sealed partial class NodePainter
     }
 
     /// <summary>
+    /// The stars a cell has, or that a click would give. Outlines of the others show only in the row under
+    /// the pointer: a screen full of empty stars says nothing.
+    /// </summary>
+    private void PaintRatingCell(ITabularRatings ratings, int row, int col, int count, float cellX, float centerY, bool isRowHovered)
+    {
+        bool isPreviewed = ratings.Preview is { } preview && preview.Row == row && preview.Col == col;
+        float given = isPreviewed ? ratings.Preview!.Value.Stars : ratings.GetRating(row, col) ?? 0f;
+        bool showsEmpty = isPreviewed || (isRowHovered && ratings.CanRate(col));
+        var filled = theme.Rating.FilledColor;
+        var empty = theme.Colors.TextMuted;
+        for (int star = 0; star < count; star++)
+        {
+            float centerX = cellX + RatingCell.Padding + (star * RatingCell.Step) + (RatingCell.StarSize / 2f);
+            if (given >= star + 1f)
+            {
+                PaintIconBitmap(Icons.Star, centerX, centerY, RatingCell.StarSize, 1f, filled, 1f, fill: true);
+                continue;
+            }
+
+            bool isHalf = given >= star + 0.5f;
+            if (isHalf || showsEmpty)
+            {
+                PaintIconBitmap(Icons.Star, centerX, centerY, RatingCell.StarSize, 1f, empty, 1f, opacity: 0.7f);
+            }
+
+            if (isHalf)
+            {
+                using var half = ctx.PushClip(new Rect(centerX - RatingCell.StarSize, centerY - RatingCell.StarSize, RatingCell.StarSize, 2f * RatingCell.StarSize));
+                PaintIconBitmap(Icons.Star, centerX, centerY, RatingCell.StarSize, 1f, filled, 1f, fill: true);
+            }
+        }
+    }
+
+    private void PaintProgressCell(float part, Rect cell)
+    {
+        if (float.IsNaN(part) || cell.Width <= 0f)
+        {
+            return;
+        }
+
+        const float height = 6f;
+        var track = new Rect(cell.X, cell.Y + ((cell.Height - height) / 2f), cell.Width, height);
+        ctx.DrawRect(track, theme.Colors.Border, radius: height / 2f);
+        float width = track.Width * Math.Clamp(part, 0f, 1f);
+        if (width > 0f)
+        {
+            using var done = ctx.PushClip(track with { Width = width });
+            ctx.DrawRect(track, theme.Colors.Primary, radius: height / 2f);
+        }
+    }
+
+    /// <summary>
     /// Window-logical rectangle of the grid cell a select dropdown or calendar hangs from: where
     /// the cell is on screen (scroll, groups, filter and aggregate rows applied). Falls back to the
     /// top of the data area when the row is scrolled away or collapsed, so the popup stays on the
@@ -11395,6 +11458,11 @@ internal sealed partial class NodePainter
         float leftOffset = 0f, float editOpenT = 1f, bool tabReducedMotion = false,
         TabularRowActions? rowActions = null, float actionsWidth = 0f, bool tableFocused = false)
     {
+        if (tdn.IsRowMuted(r))
+        {
+            cellText = theme.Colors.TextMuted;
+        }
+
         // A range-mode grid selects cells, not rows: those are highlighted cell by cell below.
         var cellGrid = tdn as ITabularCellGrid;
         bool cellBlocks = cellGrid is { HasCellBlocks: true };
@@ -11451,6 +11519,25 @@ internal sealed partial class NodePainter
             if (tdn.IsCustomColumn(c))
             {
                 PaintCustomCellNode(tdn.GetCustomCellNode(r, c), colX, rowY, colWidths[c], rowHeight, pad, cellFontSize, cellText);
+            }
+            else if (tdn is ITabularRatings ratings && ratings.StarCount(c) is > 0 and int stars)
+            {
+                PaintRatingCell(ratings, r, c, stars, colX, rowY + (rowHeight / 2f), isRowHovered: tdn.HoveredRowIndex == r);
+            }
+            else if (tdn.GetProgress(r, c) is { } part)
+            {
+                PaintProgressCell(part, new Rect(colX + pad, rowY, colWidths[c] - (2f * pad), rowHeight));
+            }
+            else if (tdn.GetCellIcon(r, c) is { } cellIcon)
+            {
+                const float iconSize = 14f;
+                float iconX = tdn.GetColumnAlignment(c) switch
+                {
+                    ColumnAlignment.Right => colX + colWidths[c] - pad - (iconSize / 2f),
+                    ColumnAlignment.Center => colX + (colWidths[c] / 2f),
+                    _ => colX + pad + (iconSize / 2f),
+                };
+                PaintIconBitmap(cellIcon, iconX, rowY + (rowHeight / 2f), iconSize, 1f, theme.Colors.PrimaryText, 1.6f);
             }
             else if (tdn.IsBoolColumn(c))
             {
@@ -11732,6 +11819,10 @@ internal sealed partial class NodePainter
     /// column that is occasionally a little wider than it strictly needs to be.
     /// </summary>
     private const int AutoColumnSampleRows = 50;
+
+    private const float SortBadgeFontSize = 9f;
+
+    private static readonly string[] SortBadges = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
     /// <summary>
     /// Measures <see cref="DataColumnWidth.Auto"/> columns to their content once per data source

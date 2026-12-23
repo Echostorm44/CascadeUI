@@ -37,7 +37,7 @@ internal readonly record struct MenuPalette(
             HighlightText:       st.TextColor,
             DisabledText:        st.TextColor.ScaleAlpha(DisabledAlpha),
             MutedText:           st.TextColor.ScaleAlpha(0.55f),
-            Accent:              theme.Colors.Primary,
+            Accent:              theme.Colors.PrimaryText,
             Danger:              theme.Colors.Danger);
     }
 

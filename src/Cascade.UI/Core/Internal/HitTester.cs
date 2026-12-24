@@ -71,25 +71,9 @@ internal static class HitTester
         // Component nodes: traverse into the rendered tree transparently
         if (node is Component comp && comp.RenderedTree is { } rendered)
         {
-            // Nested components have real bounds — check and transform coordinates.
-            // Root component has zero-size bounds, so pass coordinates through as-is.
-            var compBounds = node.LayoutData.Bounds;
-            float cx = x;
-            float cy = y;
-            if (compBounds.Width > 0 || compBounds.Height > 0)
+            if (EnterComponent(comp, rendered, ref x, ref y))
             {
-                if (!compBounds.Contains(new Point(x, y)))
-                {
-                    return null;
-                }
-
-                cx = x - compBounds.X;
-                cy = y - compBounds.Y;
-            }
-
-            if (!rendered.IsLayoutEmpty && rendered.LayoutData.IsVisible)
-            {
-                return HitTestCore(rendered, cx, cy, path);
+                return HitTestCore(rendered, x, y, path);
             }
 
             return null;
@@ -659,7 +643,7 @@ internal static class HitTester
         // Component nodes: traverse into the rendered tree transparently
         if (node is Component comp && comp.RenderedTree is { } rendered)
         {
-            return !rendered.IsLayoutEmpty && rendered.LayoutData.IsVisible && FindScrollViewCore(rendered, x, y, chain);
+            return EnterComponent(comp, rendered, ref x, ref y) && FindScrollViewCore(rendered, x, y, chain);
         }
 
         var bounds = node.LayoutData.Bounds;
@@ -734,7 +718,7 @@ internal static class HitTester
         // Component nodes: traverse into the rendered tree transparently
         if (node is Component comp && comp.RenderedTree is { } rendered)
         {
-            if (!rendered.IsLayoutEmpty && rendered.LayoutData.IsVisible)
+            if (EnterComponent(comp, rendered, ref x, ref y))
             {
                 return FindDraggableCore(rendered, x, y);
             }
@@ -832,12 +816,33 @@ internal static class HitTester
         return FindDropTargetCore(root, x, y, data);
     }
 
+    /// <summary>
+    /// Whether a point is over what a component shows, and where in it. A component inside another has its own place;
+    /// the outermost one has none, and lets the point through as it is.
+    /// </summary>
+    private static bool EnterComponent(Component component, Node rendered, ref float x, ref float y)
+    {
+        var bounds = component.LayoutData.Bounds;
+        if (bounds.Width > 0f || bounds.Height > 0f)
+        {
+            if (!bounds.Contains(new Point(x, y)))
+            {
+                return false;
+            }
+
+            x -= bounds.X;
+            y -= bounds.Y;
+        }
+
+        return !rendered.IsLayoutEmpty && rendered.LayoutData.IsVisible;
+    }
+
     private static Node? FindDropTargetCore(Node node, float x, float y, object data)
     {
         // Component nodes: traverse into the rendered tree transparently
         if (node is Component comp && comp.RenderedTree is { } rendered)
         {
-            if (!rendered.IsLayoutEmpty && rendered.LayoutData.IsVisible)
+            if (EnterComponent(comp, rendered, ref x, ref y))
             {
                 return FindDropTargetCore(rendered, x, y, data);
             }

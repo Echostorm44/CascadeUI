@@ -1118,23 +1118,7 @@ internal sealed partial class InputDispatcher
             // Clear hover on the old hovered node
             if (hoveredNode != null)
             {
-                hoveredNode.IsHovered = false;
-                if (hoveredNode is ToolBar oldTb)
-                {
-                    oldTb.HoveredItemIndex = -1;
-                }
-                if (hoveredNode is ITabularDataNode oldTdn)
-                {
-                    oldTdn.HoveredRowIndex = -1;
-                    oldTdn.Scrollbar?.IsHovered = false;
-                    oldTdn.HorizontalScrollbar?.IsHovered = false;
-                    oldTdn.HoveredColIndex = -1;
-                }
-                if (hoveredNode is INumberInput oldNi)
-                {
-                    oldNi.HoveredStepperButton = -1;
-                }
-                InvokePointerLeave(hoveredNode);
+                ClearHover(hoveredNode);
             }
 
             hoveredNode = hitNode;
@@ -2842,11 +2826,32 @@ internal sealed partial class InputDispatcher
 
         if (hoveredNode != null)
         {
-            hoveredNode.IsHovered = false;
-            InvokePointerLeave(hoveredNode);
+            ClearHover(hoveredNode);
             hoveredNode = null;
             RequestRepaint?.Invoke();
         }
+    }
+
+    /// <summary>The pointer is no longer over a node, nor over any row or button in it.</summary>
+    private static void ClearHover(Node node)
+    {
+        node.IsHovered = false;
+        if (node is ToolBar oldTb)
+        {
+            oldTb.HoveredItemIndex = -1;
+        }
+        if (node is ITabularDataNode oldTdn)
+        {
+            oldTdn.HoveredRowIndex = -1;
+            oldTdn.Scrollbar?.IsHovered = false;
+            oldTdn.HorizontalScrollbar?.IsHovered = false;
+            oldTdn.HoveredColIndex = -1;
+        }
+        if (node is INumberInput oldNi)
+        {
+            oldNi.HoveredStepperButton = -1;
+        }
+        InvokePointerLeave(node);
     }
 
     // ── Scroll events ─────────────────────────────────────────────────

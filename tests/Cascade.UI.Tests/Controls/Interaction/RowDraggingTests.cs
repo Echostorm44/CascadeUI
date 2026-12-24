@@ -321,4 +321,63 @@ public sealed class RowDraggingTests
         app.Drag(50, Row(3), 250, 45);
         await Assert.That(songs.Dropped.Count).IsEqualTo(2);
     }
+
+    /// <summary>A component that isn't at its parent's edge, with one thing to drag, a place to drop it and something to scroll.</summary>
+    private sealed class Aside(List<object> dropped) : Component
+    {
+        internal ScrollView Scroll = null!;
+
+        protected override Node Render()
+        {
+            Scroll = new ScrollView(new Column(children: [new Spacer().Height(500)])).Width(100).Height(100);
+            return new Column(children:
+            [
+                new Spacer().Width(100).Height(50).Draggable("tile"),
+                new Spacer().Width(100).Height(50).DropTarget(_ => true, (data, _) => dropped.Add(data)),
+                Scroll,
+            ]);
+        }
+    }
+
+    private sealed class Beside(Component aside) : Component
+    {
+        protected override Node Render() => new Row(children: [new Spacer().Width(300).Height(200), aside]);
+    }
+
+    [Test]
+    public async Task AComponentAwayFromTheEdge_DragsDropsAndScrolls_WhereItIs()
+    {
+        List<object> dropped = [];
+        var aside = new Aside(dropped);
+        using var app = new RenderHarness(() => new Beside(aside));
+        app.Tick();
+
+        Mouse(app, NativeMouseEventType.MouseDown, 350, 25);
+        Mouse(app, NativeMouseEventType.MouseMove, 350, 45);
+        Mouse(app, NativeMouseEventType.MouseMove, 350, 75);
+        Mouse(app, NativeMouseEventType.MouseUp, 350, 75);
+        await Assert.That(dropped).IsEquivalentTo(new object[] { "tile" });
+
+        app.Input.HandleScrollEvent(new NativeScrollEvent { X = 350, Y = 150, DeltaY = -1 });
+        for (int frame = 0; frame < 30; frame++)
+        {
+            app.Tick();
+        }
+        await Assert.That(aside.Scroll.OffsetY).IsNotEqualTo(0f);
+    }
+
+    [Test]
+    public async Task TheRowPointedAt_IsntHighlighted_WhileARowIsDragged()
+    {
+        var songs = new Songs(20);
+        using var app = new RenderHarness(() => songs);
+        app.Tick();
+        Mouse(app, NativeMouseEventType.MouseMove, 50, Row(2));
+        await Assert.That(songs.Grid.HoveredRowIndex).IsEqualTo(2);
+        Mouse(app, NativeMouseEventType.MouseDown, 50, Row(2));
+        Mouse(app, NativeMouseEventType.MouseMove, 50, Row(4));
+        await Assert.That(InputDispatcher.IsDragDropActive).IsTrue();
+        await Assert.That(songs.Grid.HoveredRowIndex).IsEqualTo(-1);
+        Mouse(app, NativeMouseEventType.MouseUp, 50, Row(4));
+    }
 }

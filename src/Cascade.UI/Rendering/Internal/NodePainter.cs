@@ -18165,8 +18165,10 @@ internal sealed partial class NodePainter
 
         float savedX = absoluteX;
         float savedY = absoluteY;
-        absoluteX = pointer.X + Distance;
-        absoluteY = pointer.Y + Distance;
+        // On its other side where it would be cut off by the edge of the window.
+        var size = preview.LayoutData.Bounds;
+        absoluteX = pointer.X + Distance + size.Width <= ViewportLogicalWidth ? pointer.X + Distance : MathF.Max(0f, pointer.X - Distance - size.Width);
+        absoluteY = pointer.Y + Distance + size.Height <= ViewportLogicalHeight ? pointer.Y + Distance : MathF.Max(0f, pointer.Y - Distance - size.Height);
         using (ctx.PushTranslate(absoluteX, absoluteY))
         {
             PaintRecursive(preview);

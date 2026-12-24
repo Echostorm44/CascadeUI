@@ -387,6 +387,50 @@ internal static class McpToolRegistry
                         ["interaction"] = "right_click",
                     }),
                 new McpCliVerbSpec(
+                    Verb: "press",
+                    HelpSummary: "Hold the left button down on a node (use --x/--y for a point); with hover and release, a drag that can be looked at on its way",
+                    Positionals:
+                    [
+                        new CliPositionalMapping("node_id", CliValueKind.String),
+                    ],
+                    Options:
+                    [
+                        new CliOptionMapping("--x", "x", CliValueKind.Double),
+                        new CliOptionMapping("--y", "y", CliValueKind.Double),
+                        new CliOptionMapping("--coord-space", "coord_space", CliValueKind.String),
+                        new CliOptionMapping("--ctrl", "ctrl", CliValueKind.Boolean),
+                        new CliOptionMapping("--shift", "shift", CliValueKind.Boolean),
+                        new CliOptionMapping("--alt", "alt", CliValueKind.Boolean),
+                        new CliOptionMapping("--wait-frames", "wait_frames", CliValueKind.Int),
+                        new CliOptionMapping("--window", "window", CliValueKind.String),
+                    ],
+                    ConstantArguments: new Dictionary<string, JsonNode>
+                    {
+                        ["interaction"] = "press",
+                    }),
+                new McpCliVerbSpec(
+                    Verb: "release",
+                    HelpSummary: "Let the left button go over a node (use --x/--y for a point)",
+                    Positionals:
+                    [
+                        new CliPositionalMapping("node_id", CliValueKind.String),
+                    ],
+                    Options:
+                    [
+                        new CliOptionMapping("--x", "x", CliValueKind.Double),
+                        new CliOptionMapping("--y", "y", CliValueKind.Double),
+                        new CliOptionMapping("--coord-space", "coord_space", CliValueKind.String),
+                        new CliOptionMapping("--ctrl", "ctrl", CliValueKind.Boolean),
+                        new CliOptionMapping("--shift", "shift", CliValueKind.Boolean),
+                        new CliOptionMapping("--alt", "alt", CliValueKind.Boolean),
+                        new CliOptionMapping("--wait-frames", "wait_frames", CliValueKind.Int),
+                        new CliOptionMapping("--window", "window", CliValueKind.String),
+                    ],
+                    ConstantArguments: new Dictionary<string, JsonNode>
+                    {
+                        ["interaction"] = "release",
+                    }),
+                new McpCliVerbSpec(
                     Verb: "middle-click",
                     HelpSummary: "Simulate a middle-button click on a node, e.g. to close a tab (use --x/--y for a point)",
                     Positionals:

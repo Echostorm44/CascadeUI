@@ -168,22 +168,34 @@ internal sealed partial class Win32DragDrop
         }
 
         var files = new FileData(export);
-        nint dataObject = ComPointer<IOleDataObject>(files);
-        nint source = ComPointer<IOleDropSource>(new Source());
         outgoing = data;
         try
         {
-            _ = DoDragDrop(dataObject, source, OleResult.EffectCopy, out _);
+            Drag(files, new Source());
         }
         finally
         {
             outgoing = null;
-            Marshal.Release(source);
-            Marshal.Release(dataObject);
         }
 
         files.Failure?.Throw();
         return true;
+    }
+
+    /// <summary>Has Windows run a drag from where the pointer is. Returns what came of it.</summary>
+    internal static int Drag(FileData files, IOleDropSource source)
+    {
+        nint dataPointer = ComPointer<IOleDataObject>(files);
+        nint sourcePointer = ComPointer<IOleDropSource>(source);
+        try
+        {
+            return DoDragDrop(dataPointer, sourcePointer, OleResult.EffectCopy, out _);
+        }
+        finally
+        {
+            Marshal.Release(sourcePointer);
+            Marshal.Release(dataPointer);
+        }
     }
 
     /// <summary>The files as the app sees them, with their sizes or, while they are only over the window, without.</summary>
@@ -309,7 +321,7 @@ internal sealed partial class Win32DragDrop
     }
 
     [GeneratedComClass]
-    private sealed partial class Source : IOleDropSource
+    internal sealed partial class Source : IOleDropSource
     {
         private const uint AnyMainButton = 0x3; // MK_LBUTTON | MK_RBUTTON
 

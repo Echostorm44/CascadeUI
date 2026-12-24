@@ -116,9 +116,12 @@ internal sealed partial class InputDispatcher
             data = cargo.Data;
             export = cargo.Export;
             preview = cargo.Preview ?? RowsPreview(dragged);
+            FocusManager.RequestFocus(dragged);
         }
 
         ForgetPress();
+        // Nothing is pointed at now but where it may land.
+        HandleMouseLeave();
         if (data is null || (export is not null && LeaveToOs(export, data, dragged, preview)))
         {
             return;

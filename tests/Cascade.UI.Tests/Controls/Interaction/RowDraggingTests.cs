@@ -76,6 +76,7 @@ public sealed class RowDraggingTests
         await Assert.That(songs.Dropped.Count).IsEqualTo(1);
         await Assert.That(((IReadOnlyList<string>)songs.Dropped[0].Data).Single()).IsEqualTo("song 3");
         await Assert.That(songs.Grid.IsRowSelected(3)).IsTrue();
+        await Assert.That(FocusManager.FocusedElement).IsSameReferenceAs((Node)songs.Grid);
         await Assert.That(DragState.IsDragging).IsFalse();
         await Assert.That(InputDispatcher.IsDragDropActive).IsFalse();
     }

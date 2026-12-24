@@ -76,6 +76,121 @@ public sealed partial class ShellDropTests
         }
     }
 
+    [Test]
+    public async Task WindowsRunsADrag_WithOurObjects_AndEndsItWhenTold()
+    {
+        int asked = 0;
+        var source = new GivesUpAtOnce();
+        uint result = OnWindowThread(() =>
+        {
+            // Windows asks the source when the mouse does something. Told so by a message to the window it made for
+            // the drag, on this thread, the user's own mouse has no part in it.
+            uint thread = GetCurrentThreadId();
+            using var nudge = new Timer(_ =>
+            {
+                var info = new GuiThread { Size = Marshal.SizeOf<GuiThread>() };
+                if (GetGUIThreadInfo(thread, ref info) && info.Capture != 0)
+                {
+                    PostMessageW(info.Capture, 0x0200, 1, 0); // WM_MOUSEMOVE, MK_LBUTTON
+                }
+            }, null, 50, 50);
+            return (uint)Win32DragDrop.Drag(new Win32DragDrop.FileData(() =>
+            {
+                asked++;
+                return new OsDragExport();
+            }), source);
+        });
+        await Assert.That((int)result).IsEqualTo(OleResult.Cancel);
+        await Assert.That(source.Asked).IsGreaterThanOrEqualTo(1);
+        await Assert.That(asked).IsEqualTo(0);
+
+        var real = new Win32DragDrop.Source();
+        await Assert.That(real.QueryContinueDrag(0, 1)).IsEqualTo(OleResult.Ok);
+        await Assert.That(real.QueryContinueDrag(0, 0)).IsEqualTo(OleResult.DropNow);
+        await Assert.That(real.QueryContinueDrag(1, 1)).IsEqualTo(OleResult.Cancel);
+    }
+
+    [GeneratedComClass]
+    internal sealed partial class GivesUpAtOnce : IOleDropSource
+    {
+        internal int Asked;
+
+        public int QueryContinueDrag(int isEscapePressed, uint keys)
+        {
+            Asked++;
+            return OleResult.Cancel;
+        }
+
+        public int GiveFeedback(uint effect) => OleResult.UseDefaultCursors;
+    }
+
+    [Test]
+    public async Task AWindowTakesFiles_WhereATargetWantsThem_AndGivesThemUpWhenTheyLeave()
+    {
+        if (Environment.IsPrivilegedProcess)
+        {
+            // Windows gives such a program no drops this way, and it asks for none.
+            await Assert.That(Win32DragDrop.Attach(0, () => null!, () => 1f, () => false, _ => { })).IsNull();
+            return;
+        }
+
+        List<string> seen = [];
+        uint over = 0;
+        uint beside = 0;
+        uint anywhere = 0;
+        bool isOver = false;
+        OnWindowThread(() =>
+        {
+            Node target = new Column(children: []).DropTarget(data => data is OsFileDropData { Files: [{ Name: "a.mp3", Extension: "mp3" }] } files && Note(files), (_, _) => { });
+            target.LayoutData.Bounds = new Rect(0, 0, 100, 100);
+            target.LayoutData.IsVisible = true;
+            var input = new InputDispatcher();
+            input.SetRoot(target);
+
+            nint window = CreateWindowExW(0, "STATIC", "", 0, 0, 0, 300, 300, 0, 0, 0, 0);
+            bool takesAnywhere = false;
+            var dragDrop = Win32DragDrop.Attach(window, () => input, () => 1f, () => takesAnywhere, _ => { })!;
+            var wrappers = new StrategyBasedComWrappers();
+            var registered = (IOleDropTarget)wrappers.GetOrCreateObjectForComInstance(GetPropW(window, "OleDropTargetInterface"), CreateObjectFlags.UniqueInstance);
+            nint data = Win32DragDrop.ComPointer<IOleDataObject>(new Win32DragDrop.FileData(() => new OsDragExport { Files = [new OsExportFile(@"C:\music\a.mp3")] }));
+
+            over = OleResult.EffectCopy | OleResult.EffectLink | 2;
+            registered.DragEnter(data, 1, At(50, 50), ref over);
+            isOver = DragState.IsDragging && InputDispatcher.IsDragDropActive;
+            beside = over;
+            registered.DragOver(1, At(200, 200), ref beside);
+            takesAnywhere = true;
+            anywhere = OleResult.EffectCopy;
+            registered.DragOver(1, At(200, 200), ref anywhere);
+            registered.DragLeave();
+            Marshal.Release(data);
+            dragDrop.Detach();
+            DestroyWindow(window);
+            return 0;
+
+            bool Note(OsFileDropData files)
+            {
+                seen.Add(files.Files[0].Path);
+                return true;
+            }
+
+            Win32.POINT At(int x, int y)
+            {
+                Win32.POINT origin = default;
+                Win32.ScreenToClient(window, ref origin);
+                return new Win32.POINT { x = x - origin.x, y = y - origin.y };
+            }
+        });
+
+        await Assert.That(over).IsEqualTo(OleResult.EffectCopy);
+        await Assert.That(isOver).IsTrue();
+        await Assert.That(beside).IsEqualTo(OleResult.EffectNone);
+        await Assert.That(anywhere).IsEqualTo(OleResult.EffectCopy);
+        await Assert.That(seen[0]).IsEqualTo(@"C:\music\a.mp3");
+        await Assert.That(DragState.IsDragging).IsFalse();
+        await Assert.That(InputDispatcher.IsDragDropActive).IsFalse();
+    }
+
     private static uint OnWindowThread(Func<uint> action)
     {
         uint result = 0;
@@ -140,6 +255,48 @@ public sealed partial class ShellDropTests
         [PreserveSig]
         int BindToHandler(nint context, in Guid handler, in Guid wanted, out nint result);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThread
+    {
+        internal int Size;
+        internal uint Flags;
+        internal nint Active;
+        internal nint Focus;
+        internal nint Capture;
+        internal nint MenuOwner;
+        internal nint MoveSize;
+        internal nint Caret;
+        internal long CaretTopLeft;
+        internal long CaretBottomRight;
+    }
+
+    [LibraryImport("kernel32")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetGUIThreadInfo(uint thread, ref GuiThread info);
+
+    [LibraryImport("user32")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [LibraryImport("user32", StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial nint CreateWindowExW(uint extended, string kind, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+
+    [LibraryImport("user32")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DestroyWindow(nint window);
+
+    [LibraryImport("user32", StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial nint GetPropW(nint window, string name);
 
     [LibraryImport("ole32")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

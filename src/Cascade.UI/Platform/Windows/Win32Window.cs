@@ -388,6 +388,9 @@ internal sealed class Win32Window : IDisposable
         Win32.ChangeWindowMessageFilterEx(handle, Win32.WM_DROPFILES, Win32.MSGFLT_ALLOW, 0);
         Win32.ChangeWindowMessageFilterEx(handle, Win32.WM_COPYDATA, Win32.MSGFLT_ALLOW, 0);
         Win32.ChangeWindowMessageFilterEx(handle, Win32.WM_COPYGLOBALDATA, Win32.MSGFLT_ALLOW, 0);
+        // And so are the taskbar's: that it has a button for the window, and clicks on the buttons under its picture.
+        Win32.ChangeWindowMessageFilterEx(handle, taskbarButtonCreatedMessage, Win32.MSGFLT_ALLOW, 0);
+        Win32.ChangeWindowMessageFilterEx(handle, Win32.WM_COMMAND, Win32.MSGFLT_ALLOW, 0);
 
         // Give the window its own icon (title bar + taskbar) from the executable's
         // embedded <ApplicationIcon>, instead of the generic Windows default.

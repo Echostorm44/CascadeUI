@@ -7579,7 +7579,8 @@ internal sealed partial class NodePainter
             }
             else
             {
-                PaintText(select.GetOptionLabel(i), staggeredBounds, textPadding, textColor);
+                var labelBounds = new Rect(staggeredBounds.X, staggeredBounds.Y, staggeredBounds.Width + textPadding - t.ItemPaddingH, staggeredBounds.Height);
+                PaintText(select.GetOptionLabel(i), labelBounds, textPadding, textColor, overflow: TextOverflow.Ellipsis);
             }
 
             itemY += itemHeight;

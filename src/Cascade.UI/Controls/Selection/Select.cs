@@ -194,6 +194,8 @@ public sealed class Select<T> : Node, ISelectNode, IValidatable, IPumpedNode whe
         set => DropdownItemHeightValue = value;
     }
 
+    private const int OptionsShownBefore = 3;
+
     void ISelectNode.ToggleOpen()
     {
         // Read-only: the value shows, focus and copy work, but the list never opens.
@@ -205,8 +207,9 @@ public sealed class Select<T> : Node, ISelectNode, IValidatable, IPumpedNode whe
         searchText = "";
         if (IsOpen)
         {
-            HighlightedIndex = -1;
-            ScrollOffsetValue = 0;
+            // It opens at what is chosen, with a few options above it on show; the painter holds it to the end.
+            HighlightedIndex = ((ISelectNode)this).SelectedIndex;
+            ScrollOffsetValue = Math.Max(0, HighlightedIndex - OptionsShownBefore);
         }
     }
 

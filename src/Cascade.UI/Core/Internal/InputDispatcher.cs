@@ -9527,6 +9527,22 @@ internal sealed partial class InputDispatcher
                 break;
             }
 
+            case Key.Home or Key.End or Key.PageUp or Key.PageDown when openSelect.OptionCount > 0:
+            {
+                int last = openSelect.OptionCount - 1;
+                int page = openSelect.DropdownItemHeight > 0f ? Math.Max(1, (int)(openSelect.DropdownBounds.Height / openSelect.DropdownItemHeight) - 1) : 1;
+                openSelect.HighlightedIndex = evt.Key switch
+                {
+                    Key.Home => 0,
+                    Key.End => last,
+                    Key.PageUp => Math.Max(0, openSelect.HighlightedIndex - page),
+                    _ => Math.Min(last, openSelect.HighlightedIndex + page),
+                };
+                EnsureHighlightedVisible();
+                RequestRepaint?.Invoke();
+                break;
+            }
+
             case Key.Enter:
             case Key.Space:
             {
@@ -9550,6 +9566,27 @@ internal sealed partial class InputDispatcher
                 openSelect.Close();
                 openSelect = null;
                 RequestRepaint?.Invoke();
+                break;
+            }
+
+            default:
+            {
+                // A letter goes to the next option that begins with it.
+                if (evt.Character is not { } letter || !char.IsLetterOrDigit(letter) || (evt.Modifiers & (ModifierKeys.Ctrl | ModifierKeys.Alt)) != 0)
+                {
+                    break;
+                }
+                for (int step = 1; step <= openSelect.OptionCount; step++)
+                {
+                    int index = (openSelect.HighlightedIndex + step) % openSelect.OptionCount;
+                    if (openSelect.GetOptionLabel(index).StartsWith(letter.ToString(), StringComparison.CurrentCultureIgnoreCase))
+                    {
+                        openSelect.HighlightedIndex = index;
+                        EnsureHighlightedVisible();
+                        RequestRepaint?.Invoke();
+                        break;
+                    }
+                }
                 break;
             }
         }

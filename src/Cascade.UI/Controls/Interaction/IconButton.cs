@@ -31,6 +31,7 @@ public sealed class IconButton : Node
     internal float? Size { get; set; }
     internal float? IconSizeOverride { get; set; }
     internal float? IconStrokeOverride { get; set; }
+    internal ColorValue? ColorOverride { get; set; }
     internal LocKey TooltipText { get; set; }
 
     /// <summary>The footprint of an icon button without <c>.Size()</c> or <c>.IconSize()</c>.</summary>
@@ -63,6 +64,16 @@ public sealed class IconButton : Node
 /// </summary>
 public static class IconButtonExtensions
 {
+    /// <summary>
+    /// The colour of the glyph and, lightly, of what is behind it, in place of the theme's text colour: for buttons on
+    /// pictures, which are the same in every theme.
+    /// </summary>
+    public static IconButton Color(this IconButton button, ColorValue color)
+    {
+        button.ColorOverride = color;
+        return button;
+    }
+
     /// <summary>Disables or enables the icon button.</summary>
     public static IconButton Disabled(this IconButton button, bool disabled = true)
     {

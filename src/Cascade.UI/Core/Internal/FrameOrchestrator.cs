@@ -500,6 +500,7 @@ internal sealed class FrameOrchestrator : IDisposable
         Imaging.ImageLoader.BeginFrame(imageClock);
         PerformLayout();
         DiagnosticsHub.EndLayout();
+        NodeRefWaits.Complete();
         FocusManager.ApplyMountFocus();
         overlays.ApplyFocus();
 #if DEBUG

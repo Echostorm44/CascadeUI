@@ -771,6 +771,7 @@ internal sealed class EtchBackendProvider : IDisposable
             if (presented || !_etchGpuPresenter.DeviceLost)
             {
                 _lastFrameCpu = false;
+                Backdrop.IsDrawnByCpu = false;
                 if (captureDraws)
                 {
                     PublishDrawSnapshot(captureBaseline);
@@ -785,6 +786,7 @@ internal sealed class EtchBackendProvider : IDisposable
         // CPU path (no GPU, CASCADE_FORCE_CPU=1, or render_mode=cpu): the same recording, rendered
         // at native resolution by Etch's CPU composer — the GPU path's draw list, so both agree to
         // within the parity tolerance — re-rendering and presenting only the tiles that changed.
+        Backdrop.IsDrawnByCpu = true;
         long cpuStart = System.Diagnostics.Stopwatch.GetTimestamp();
         RecordFrame(baseColor, captureDraws);
         double recordMs = System.Diagnostics.Stopwatch.GetElapsedTime(cpuStart).TotalMilliseconds;

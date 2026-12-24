@@ -168,6 +168,22 @@ public class BackdropTests
     }
 
     [Test]
+    public async Task ButtonsOnPictures_HaveTheirOwnColour()
+    {
+        ColorValue green = ColorValue.FromRgba(0f, 1f, 0f);
+        using var app = new RenderHarness(() => new Row(children:
+        [
+            new IconButton(Icons.Heart, () => { }).Variant("ghost").Color(green),
+            new Button("Hello", () => { }).Variant("ghost").Color(green),
+            new IconButton(Icons.Heart, () => { }).Variant("ghost"),
+        ]));
+        app.Frame();
+        var frame = app.Frame();
+        await Assert.That(frame.Count(p => p.X < 40 && p.G > 200 && p.R < 60 && p.B < 60)).IsGreaterThan(10);
+        await Assert.That(frame.Count(p => p.X > 45 && p.G > 200 && p.R < 60 && p.B < 60)).IsGreaterThan(20);
+    }
+
+    [Test]
     public async Task Drawing_AllocatesNothingPerFrame()
     {
         Backdrop drifting = First(new Image(Solid(255, 0, 0)), drift: 20);

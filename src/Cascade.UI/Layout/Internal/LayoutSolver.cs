@@ -1616,6 +1616,7 @@ internal static class LayoutSolver
         sv.MaxX = maxScrollX;
         sv.OffsetY = Math.Clamp(sv.OffsetY, 0f, maxScrollY);
         sv.OffsetX = Math.Clamp(sv.OffsetX, 0f, maxScrollX);
+        sv.Control.Content = sv.Content;
         sv.Control.UpdateViewportSize(new Size(vpWidth, vpHeight));
         sv.Control.UpdateContentSize(contentSize);
         sv.Control.PagesAcross = sv.ScrollDirection == ScrollDirection.Horizontal;

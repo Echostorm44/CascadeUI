@@ -31,14 +31,48 @@ public sealed class NodeRef<T> : INodeRefInternal where T : Node
     /// <summary>
     /// The layout bounds of the referenced node. Valid after the node has
     /// been mounted and laid out (i.e. after <see cref="WaitForMountAsync"/>
-    /// completes or when <see cref="IsMounted"/> is true).
+    /// completes or when <see cref="IsMounted"/> is true): where the node is in the window now, in logical
+    /// pixels, scrolled as it is. Asked for on the UI thread; empty when it isn't in the window.
     /// </summary>
-    public Rect Bounds { get; internal set; }
+    /// <remarks>Looked up when it is read, so keep it in a local rather than reading it in a loop.</remarks>
+    public Rect Bounds
+    {
+        get => TryFind(out Rect found) ? found : bounds;
+        internal set => bounds = value;
+    }
+
+    private Rect bounds;
+    private bool isMounted;
+
+    // A ref costs nothing until it is asked: the frame doesn't stamp every node that has one.
+    private bool TryFind(out Rect found)
+    {
+        found = default;
+        return Node is { } node && InputDispatcher.Active?.TryGetAbsoluteBounds(node, out found) == true;
+    }
 
     /// <summary>
-    /// True once the referenced node has been mounted at least once.
+    /// True while the referenced node is laid out in the window.
     /// </summary>
-    public bool IsMounted { get; internal set; }
+    public bool IsMounted
+    {
+        get => isMounted || TryFind(out _);
+        internal set => isMounted = value;
+    }
+
+    bool INodeRefInternal.CompleteWait()
+    {
+        if (!TryFind(out Rect found))
+        {
+            return false;
+        }
+        lock (waitLock)
+        {
+            waitSource?.TrySetResult(found);
+            waitSource = null;
+        }
+        return true;
+    }
 
     /// <summary>
     /// Completes the moment the referenced node is mounted and laid out.
@@ -60,6 +94,8 @@ public sealed class NodeRef<T> : INodeRefInternal where T : Node
         {
             waitSource ??= new TaskCompletionSource<Rect>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
+
+        NodeRefWaits.Add(this);
 
         ct.Register(() =>
         {

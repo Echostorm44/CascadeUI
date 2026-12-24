@@ -1742,7 +1742,7 @@ internal sealed partial class NodePainter
             float fillAlpha = (0.022f * hoverT + 0.03f * pressT);
             if (fillAlpha > 0.001f && !isDisabled)
             {
-                ctx.DrawRect(paintBounds, theme.Colors.Text.ScaleAlpha(fillAlpha), radius: bt.Radius);
+                ctx.DrawRect(paintBounds, (btn.ColorOverride ?? theme.Colors.Text).ScaleAlpha(btn.ColorOverride is null ? fillAlpha : fillAlpha * 4f), radius: bt.Radius);
             }
         }
 
@@ -1811,13 +1811,13 @@ internal sealed partial class NodePainter
         }
 
         // Text color — interpolate
-        var textColor = bt.TextColor;
-        if (bt.Hover.TextColor is { } hoverTextColor && hoverT > 0.001f)
+        var textColor = btn.ColorOverride ?? bt.TextColor;
+        if (btn.ColorOverride is null && bt.Hover.TextColor is { } hoverTextColor && hoverT > 0.001f)
         {
             textColor = ColorValue.Lerp(textColor, hoverTextColor, hoverT);
         }
 
-        if (bt.Pressed.TextColor is { } pressTextColor && pressT > 0.001f)
+        if (btn.ColorOverride is null && bt.Pressed.TextColor is { } pressTextColor && pressT > 0.001f)
         {
             textColor = ColorValue.Lerp(textColor, pressTextColor, pressT);
         }
@@ -6309,7 +6309,7 @@ internal sealed partial class NodePainter
     {
         long now = Stopwatch.GetTimestamp();
         bool reducedMotion = ControlStateAnimator.ReducedMotion;
-        (Backdrop.Layer leaving, Backdrop.Layer shown) = backdrop.LayersAt(now, bounds, reducedMotion);
+        (Backdrop.Layer leaving, Backdrop.Layer shown) = backdrop.LayersAt(now, bounds, reducedMotion, Backdrop.IsDrawnByCpu);
         float opacity = backdrop.LayoutData.Opacity;
         using (ctx.PushClip(bounds))
         {
@@ -6331,7 +6331,7 @@ internal sealed partial class NodePainter
         {
             ControlStateAnimator.SignalActiveTransition();
         }
-        else if (!reducedMotion && backdrop.NextMove(now) is > 0 and var due)
+        else if (!reducedMotion && !Backdrop.IsDrawnByCpu && backdrop.NextMove(now) is > 0 and var due)
         {
             RequestRepaintAt(due);
         }
@@ -6437,6 +6437,8 @@ internal sealed partial class NodePainter
 
     private void PaintIconButton(IconButton ib, Rect laidOutBounds)
     {
+        ColorValue text = ib.ColorOverride ?? theme.Colors.Text;
+        ColorValue surface = ib.ColorOverride?.ScaleAlpha(0.14f) ?? theme.Colors.SurfaceAlt;
         var bt = theme.Button;
 
         // An icon button is round: draw it in the largest square the laid-out bounds hold,
@@ -6486,32 +6488,32 @@ internal sealed partial class NodePainter
         else if (bgOpacity < 1f)
         {
             using var _ = ctx.PushOpacity(bgOpacity);
-            ctx.DrawRect(paintBounds, theme.Colors.SurfaceAlt, radius: radius);
+            ctx.DrawRect(paintBounds, surface, radius: radius);
         }
         else
         {
-            ctx.DrawRect(paintBounds, theme.Colors.SurfaceAlt, radius: radius);
+            ctx.DrawRect(paintBounds, surface, radius: radius);
         }
 
         // Hover overlay — fades in/out smoothly
         if (hoverT > 0.001f)
         {
             float overlayAlpha = LerpF(0f, 0.06f, hoverT);
-            ctx.DrawRect(paintBounds, theme.Colors.Text.Opacity(overlayAlpha), radius: radius);
+            ctx.DrawRect(paintBounds, text.Opacity(overlayAlpha), radius: radius);
         }
 
         // Press overlay — fades in/out smoothly
         if (pressT > 0.001f)
         {
             float pressAlpha = LerpF(0f, 0.12f, pressT);
-            ctx.DrawRect(paintBounds, theme.Colors.Text.Opacity(pressAlpha), radius: radius);
+            ctx.DrawRect(paintBounds, text.Opacity(pressAlpha), radius: radius);
         }
 
         // A loading icon button shows a spinner in the icon's place.
         if (ib.IsLoading)
         {
             float spinnerSize = ib.IconSizeOverride ?? IconButton.GlyphSizeFor(side);
-            DrawSpinnerArc(paintBounds.Center, spinnerSize / 2f, MathF.Max(1.5f, spinnerSize / 9f), theme.Colors.Text);
+            DrawSpinnerArc(paintBounds.Center, spinnerSize / 2f, MathF.Max(1.5f, spinnerSize / 9f), text);
             return;
         }
 
@@ -6540,10 +6542,10 @@ internal sealed partial class NodePainter
         float iconCx = paintBounds.X + paintBounds.Width / 2f;
         float iconCy = paintBounds.Y + paintBounds.Height / 2f;
 
-        var iconColor = theme.Colors.Text;
+        var iconColor = text;
         if (disabledT > 0.001f)
         {
-            iconColor = ColorValue.Lerp(iconColor, theme.Colors.TextMuted, disabledT);
+            iconColor = ColorValue.Lerp(iconColor, ib.ColorOverride is null ? theme.Colors.TextMuted : text.ScaleAlpha(0.4f), disabledT);
         }
 
         // Icon spring wobble: rotation proportional to spring overshoot

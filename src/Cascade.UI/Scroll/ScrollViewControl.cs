@@ -189,6 +189,9 @@ public sealed class ScrollViewControl
     /// <summary>An auto-scroll mode the content asked for in the last layout (Markdown.AutoScroll).</summary>
     internal AutoScrollMode ContentAutoScroll { get; set; }
 
+    /// <summary>What it scrolls, as it was last laid out.</summary>
+    internal Node? Content { get; set; }
+
     internal void UpdateViewportSize(Size size)
     {
         viewportSize = size;
@@ -254,6 +257,10 @@ public sealed class ScrollViewControl
         return ScrollToAsync(OffsetX, MaxY, model);
     }
 
+    /// <summary>
+    /// Scrolls to where <paramref name="target"/>, a node anywhere in what is scrolled, is seen as <paramref name="alignment"/>
+    /// says. Does nothing while it isn't laid out.
+    /// </summary>
     public Task ScrollIntoViewAsync(
         NodeRef<Node> target,
         ScrollIntoViewAlignment alignment = ScrollIntoViewAlignment.Nearest,
@@ -261,12 +268,11 @@ public sealed class ScrollViewControl
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        if (!target.IsMounted)
+        if (target.Node is not { } node || Content is null || !HitTester.TryGetAbsoluteBounds(Content, node, out var bounds))
         {
             return Task.CompletedTask;
         }
 
-        var bounds = target.Bounds;
         float targetY = ComputeScrollIntoViewOffset(
             bounds.Y, bounds.Height, OffsetY, viewportSize.Height, alignment);
         float targetX = ComputeScrollIntoViewOffset(

@@ -175,4 +175,36 @@ internal interface INodeRefInternal
 
     /// <summary>The referenced node, or null before it mounts.</summary>
     Node? TargetNode { get; }
+
+    /// <summary>Tells whoever waits for the node, if it is there by now.</summary>
+    bool CompleteWait();
+}
+
+/// <summary>The refs somebody waits for, which are few: each frame looks after its layout whether they are there.</summary>
+internal static class NodeRefWaits
+{
+    private static readonly Lock Gate = new();
+    private static readonly List<INodeRefInternal> Waiting = [];
+
+    internal static void Add(INodeRefInternal nodeRef)
+    {
+        lock (Gate)
+        {
+            if (!Waiting.Contains(nodeRef))
+            {
+                Waiting.Add(nodeRef);
+            }
+        }
+    }
+
+    internal static void Complete()
+    {
+        lock (Gate)
+        {
+            if (Waiting.Count > 0)
+            {
+                Waiting.RemoveAll(static nodeRef => nodeRef.CompleteWait());
+            }
+        }
+    }
 }

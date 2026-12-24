@@ -9,8 +9,8 @@ namespace Cascade.UI;
 /// </summary>
 /// <remarks>
 /// It draws only what the GPU scales, so moving costs no decoding and no memory. A drifting picture is
-/// painted thirty times a second, as it moves far less than a pixel in between, and stands still where the user
-/// asked for less motion.
+/// painted thirty times a second, as it moves far less than a pixel in between. It stands still where the user
+/// asked for less motion, and where there is no GPU.
 /// </remarks>
 public sealed class Backdrop : Node, IPumpedNode
 {
@@ -18,6 +18,9 @@ public sealed class Backdrop : Node, IPumpedNode
     private const float DriftZoom = 0.12f;
 
     private static readonly long DriftInterval = Stopwatch.Frequency / 30;
+
+    /// <summary>Set by what presents: without a GPU, a moving picture would keep a processor busy with nothing else.</summary>
+    internal static bool IsDrawnByCpu { get; set; }
 
     /// <summary>What is on show, which outlives the nodes of each render.</summary>
     private Showing showing = new();
@@ -84,10 +87,10 @@ public sealed class Backdrop : Node, IPumpedNode
     /// What to draw at <paramref name="now"/> (Stopwatch ticks) in <paramref name="bounds"/>: the picture that leaves,
     /// and over it the one that is shown. Asking also starts loading, and starts the fade once a picture is there.
     /// </summary>
-    internal (Layer Leaving, Layer Shown) LayersAt(long now, Rect bounds, bool reducedMotion)
+    internal (Layer Leaving, Layer Shown) LayersAt(long now, Rect bounds, bool reducedMotion, bool standsStill = false)
     {
         TimeSpan fadeTime = reducedMotion ? TimeSpan.Zero : FadeTime;
-        TimeSpan driftTime = reducedMotion ? TimeSpan.Zero : DriftTime;
+        TimeSpan driftTime = reducedMotion || standsStill ? TimeSpan.Zero : DriftTime;
         ImageSource? wanted = Picture?.ResolveSource();
         // A picture that couldn't be read isn't one to change to: what there is stays.
         bool isReady = Picture is null || wanted is not null;

@@ -33,6 +33,7 @@ public sealed class Button : Node
     internal bool IsDisabled { get; set; }
     internal bool IsLoading { get; set; }
     internal string? VariantName { get; set; }
+    internal ColorValue? ColorOverride { get; set; }
     internal TextStyle? StyleOverride { get; set; }
 
     internal Action? OnContextMenuHandler { get; set; }
@@ -76,6 +77,16 @@ internal static class ButtonLabelStyle
 /// </summary>
 public static class ButtonExtensions
 {
+    /// <summary>
+    /// The colour of the label and icon, and of the highlight of an "outline" or "ghost" button, in place of the theme's: for
+    /// buttons on pictures, which are the same in every theme.
+    /// </summary>
+    public static Button Color(this Button button, ColorValue color)
+    {
+        button.ColorOverride = color;
+        return button;
+    }
+
     /// <summary>
     /// Sets the leading icon, as a fluent alternative to the constructor's <c>icon</c> parameter.
     /// </summary>

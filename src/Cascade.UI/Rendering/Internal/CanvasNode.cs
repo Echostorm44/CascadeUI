@@ -12,6 +12,33 @@ internal sealed class CanvasNode : Node
     internal Action<DrawContext, Size> OnDraw { get; }
     internal Action<float>? OnFrame { get; }
 
+    /// <summary>Seconds between two calls of <see cref="OnFrame"/>, or 0 for one in every frame.</summary>
+    internal float FrameInterval { get; init; }
+
+    // Since OnFrame was last called; before the first call, long enough.
+    private float waited = float.PositiveInfinity;
+
+    /// <summary>
+    /// A frame, <paramref name="deltaTime"/> seconds after the last: calls <see cref="OnFrame"/> when it is
+    /// time to, with all the time since it was last called.
+    /// </summary>
+    internal void Advance(float deltaTime)
+    {
+        if (float.IsPositiveInfinity(waited))
+        {
+            waited = 0f;
+            OnFrame!(deltaTime);
+            return;
+        }
+        waited += deltaTime;
+        if (waited + FramePace.Slack >= FrameInterval)
+        {
+            float since = waited;
+            waited = 0f;
+            OnFrame!(since);
+        }
+    }
+
     /// <summary>Which pointer to show at a point of the canvas: 0 is the arrow, 1 sideways and 2 up-and-down arrows.</summary>
     internal Func<Point, int>? CursorAt { get; init; }
 

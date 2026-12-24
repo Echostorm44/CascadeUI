@@ -10,7 +10,7 @@ namespace Cascade.UI;
 /// <remarks>
 /// It draws only what the GPU scales, so moving costs no decoding and no memory. A drifting picture is
 /// painted thirty times a second, as it moves far less than a pixel in between. It stands still where the user
-/// asked for less motion, and where there is no GPU.
+/// asked for less motion, and where there is no GPU, where a fade also takes thirty steps a second.
 /// </remarks>
 public sealed class Backdrop : Node, IPumpedNode
 {
@@ -18,6 +18,12 @@ public sealed class Backdrop : Node, IPumpedNode
     private const float DriftZoom = 0.12f;
 
     private static readonly long DriftInterval = Stopwatch.Frequency / 30;
+
+    /// <summary>
+    /// Seconds between two steps of a fade without a GPU: each paints the whole of the pictures, and more steps
+    /// than this can't be told from these.
+    /// </summary>
+    internal const float CpuFadeStep = 1f / 30f;
 
     /// <summary>Set by what presents: without a GPU, a moving picture would keep a processor busy with nothing else.</summary>
     internal static bool IsDrawnByCpu { get; set; }
@@ -115,7 +121,9 @@ public sealed class Backdrop : Node, IPumpedNode
             }
         }
 
-        float shown = showing.IsFading ? Progress(showing.ChangedAt, now, fadeTime) : 1f;
+        // Without a GPU the same step is painted until the next is due, so whatever else moves meanwhile costs only itself.
+        long step = standsStill ? (long)(Stopwatch.Frequency * CpuFadeStep) : 1;
+        float shown = showing.IsFading ? Progress(showing.ChangedAt, showing.ChangedAt + ((now - showing.ChangedAt) / step * step), fadeTime) : 1f;
         // Under a picture that comes, the old one stays whole: two half-seen ones would let the background through.
         float leaving = showing.Current is null ? 1f - shown : 1f;
         return (LayerOf(showing.Leaving, showing.LeavingSince, showing.LeavingDirection, leaving, now, bounds, driftTime),

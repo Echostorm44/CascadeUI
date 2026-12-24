@@ -264,6 +264,7 @@ public static class App
             cancelFrame:  () => frameClock.Stop());
         orchestrator.ScheduleWake = frameClock.WakeAt;
         orchestrator.CancelWake = frameClock.CancelWake;
+        orchestrator.SetFramePace = frameClock.SetPace;
         orchestrator.FrameClockCounters = () => (frameClock.PostedFrames, frameClock.PostedWakes);
         orchestrator.WindowStateProvider = () => window.IsFullScreen ? WindowState.FullScreen
             : window.IsMinimized ? WindowState.Minimized

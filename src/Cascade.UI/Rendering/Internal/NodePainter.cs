@@ -218,7 +218,23 @@ internal sealed partial class NodePainter
         }
     }
 
-    // Set to true during painting when any CanvasNode with an onFrame callback is encountered.
+    /// <summary>
+    /// The shortest interval, in seconds, at which something painted this frame moves without needing every
+    /// refresh of the display (0 = nothing does): a <see cref="CanvasNode"/> with a limit, a
+    /// <see cref="Backdrop"/> that fades without a GPU. While nothing else moves, frames come no more often.
+    /// </summary>
+    internal static float PacedInterval { get; private set; }
+
+    /// <summary>Keeps frames coming, <paramref name="interval"/> seconds apart if nothing asks for more.</summary>
+    internal static void RequestPacedFrames(float interval)
+    {
+        if (PacedInterval == 0f || interval < PacedInterval)
+        {
+            PacedInterval = interval;
+        }
+    }
+
+    // Set to true during painting when any CanvasNode with an onFrame callback and no limit is encountered.
     // Checked by FrameOrchestrator to keep the frame loop running for continuous canvas animations.
     internal static bool HasActiveContinuousCanvases { get; private set; }
 
@@ -317,6 +333,7 @@ internal sealed partial class NodePainter
         HasActiveChartAnimations = false;
         HasActiveToasts = false;
         HasActiveContinuousCanvases = false;
+        PacedInterval = 0f;
         ControlStateAnimator.ReducedMotion = theme.Motion.ReducedMotion || SystemMotion.IsReduced;
         ControlStateAnimator.BeginFrame();
         ChartAnimationTracker.BeginFrame();
@@ -6329,7 +6346,11 @@ internal sealed partial class NodePainter
             ctx.DrawRect(bounds, shade);
         }
 
-        if (backdrop.IsFading)
+        if (backdrop.IsFading && Backdrop.IsDrawnByCpu)
+        {
+            RequestPacedFrames(Backdrop.CpuFadeStep);
+        }
+        else if (backdrop.IsFading)
         {
             ControlStateAnimator.SignalActiveTransition();
         }
@@ -8412,8 +8433,15 @@ internal sealed partial class NodePainter
         // This runs before drawing so the updated state is reflected immediately.
         if (canvas.IsContinuous)
         {
-            canvas.OnFrame!(deltaTime);
-            HasActiveContinuousCanvases = true;
+            canvas.Advance(deltaTime);
+            if (canvas.FrameInterval > 0f)
+            {
+                RequestPacedFrames(canvas.FrameInterval);
+            }
+            else
+            {
+                HasActiveContinuousCanvases = true;
+            }
         }
 
         // Canvas nodes get their own DrawContext with the bounds as the canvas size.

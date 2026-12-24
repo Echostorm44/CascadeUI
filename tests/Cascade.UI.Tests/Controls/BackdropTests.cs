@@ -35,6 +35,25 @@ public class BackdropTests
     private static Backdrop First(Image? picture, double drift = 0) => After(new Backdrop(null), picture, drift);
 
     [Test]
+    public async Task WithoutAGpuAFadeTakesThirtyStepsASecond()
+    {
+        Backdrop one = First(new Image(Solid(255, 0, 0)));
+        one.LayersAt(Seconds(0), Bounds, reducedMotion: false, standsStill: true);
+        one.LayersAt(Seconds(2), Bounds, false, true);
+        Backdrop two = After(one, new Image(Solid(0, 0, 255)));
+        two.LayersAt(Seconds(3), Bounds, false, true);
+        var seen = new List<float>();
+        for (int frame = 0; frame < 144; frame++)
+        {
+            seen.Add(two.LayersAt(Seconds(3 + (frame / 144.0)), Bounds, false, true).Shown.Opacity);
+        }
+        await Assert.That(seen.Distinct().Count()).IsEqualTo(30);
+        await Assert.That(seen.Zip(seen.Skip(1)).All(pair => pair.Second >= pair.First)).IsTrue();
+        await Assert.That(two.IsFading).IsTrue();
+        await Assert.That(two.LayersAt(Seconds(4.01), Bounds, false, true).Shown.Opacity).IsEqualTo(1f);
+        await Assert.That(two.IsFading).IsFalse();
+    }
+    [Test]
     public async Task APictureFadesOverTheLast_WhichStaysWholeUnderIt()
     {
         ImageSource red = Solid(255, 0, 0), blue = Solid(0, 0, 255);

@@ -4,6 +4,20 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Cascade.UI;
 
+/// <summary>How frames that needn't come with every refresh of the display are kept in step with it.</summary>
+internal static class FramePace
+{
+    /// <summary>
+    /// How much too early a frame may be, in seconds. Refreshes don't come to the microsecond: without this, one
+    /// that is due just before its interval has passed would wait for the next refresh.
+    /// </summary>
+    internal const float Slack = 0.0015f;
+
+    /// <summary>The Stopwatch ticks to leave between frames wanted every <paramref name="interval"/> seconds; 0 for every refresh.</summary>
+    internal static long MinimumGap(float interval) =>
+        interval <= Slack ? 0 : (long)((interval - Slack) * Stopwatch.Frequency);
+}
+
 /// <summary>
 /// Paces frames to the display. While running, a background thread waits for each vertical blank of
 /// the monitor the window is on and posts one <see cref="Win32.WM_FRAME"/> to the window.
@@ -35,6 +49,9 @@ internal sealed unsafe partial class Win32FrameClock : IDisposable
     // A one-shot frame due at this Stopwatch timestamp while idle (0: none), e.g. the next caret
     // toggle. Delivered as WM_FRAME with wParam = TimedWakeParam.
     private long wakeAt;
+
+    // Stopwatch ticks to leave between two frames (0: none).
+    private long minimumGap;
 
     /// <summary>WM_FRAME wParam marking a frame requested by <see cref="WakeAt"/>.</summary>
     internal const nuint TimedWakeParam = 1;
@@ -82,6 +99,15 @@ internal sealed unsafe partial class Win32FrameClock : IDisposable
         wakeEvent.Set();
     }
 
+    /// <summary>
+    /// While running, leaves at least <paramref name="interval"/> seconds (less <see cref="FramePace.Slack"/>)
+    /// between two frames, each still at a vertical blank; 0 gives a frame at every one.
+    /// </summary>
+    internal void SetPace(float interval)
+    {
+        Volatile.Write(ref minimumGap, FramePace.MinimumGap(interval));
+    }
+
     /// <summary>Drops a pending <see cref="WakeAt"/>.</summary>
     internal void CancelWake()
     {
@@ -124,6 +150,7 @@ internal sealed unsafe partial class Win32FrameClock : IDisposable
             // The first frame after idle goes out immediately so input-driven repaints (a keystroke,
             // a click) are not held back by up to a whole refresh interval; later frames are paced.
             bool firstFrame = true;
+            long lastFrame = 0;
             while (!disposed)
             {
                 if (!running)
@@ -154,11 +181,16 @@ internal sealed unsafe partial class Win32FrameClock : IDisposable
                 if (!firstFrame)
                 {
                     WaitForVerticalBlank();
+                    if (Stopwatch.GetTimestamp() - lastFrame < Volatile.Read(ref minimumGap))
+                    {
+                        continue;
+                    }
                 }
                 firstFrame = false;
 
                 if (running && !disposed && Interlocked.CompareExchange(ref framePending, 1, 0) == 0)
                 {
+                    lastFrame = Stopwatch.GetTimestamp();
                     Win32.PostMessageW(window, Win32.WM_FRAME, 0, 0);
                     Interlocked.Increment(ref postedFrames);
                 }

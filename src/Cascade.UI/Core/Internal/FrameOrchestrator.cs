@@ -207,6 +207,24 @@ internal sealed class FrameOrchestrator : IDisposable
     internal Action? CancelWake { get; set; }
 
     /// <summary>
+    /// Has the platform's running clock leave at least so many seconds between frames; 0 for a frame every
+    /// refresh. Set by platforms that can; without it frames come more often than what is painted needs.
+    /// </summary>
+    internal Action<float>? SetFramePace { get; set; }
+
+    // The pace last handed to SetFramePace.
+    private float framePace;
+
+    private void PaceFrames(float interval)
+    {
+        if (framePace != interval)
+        {
+            framePace = interval;
+            SetFramePace?.Invoke(interval);
+        }
+    }
+
+    /// <summary>
     /// Window hidden/minimized (true) or shown again (false). While suspended no frame is produced —
     /// a tray app hidden all day renders nothing; on resume one frame brings it up to date.
     /// </summary>
@@ -296,7 +314,7 @@ internal sealed class FrameOrchestrator : IDisposable
         return true;
     }
 
-    // Nothing animates or waits to render: the only frames needed are timed ones.
+    // Nothing animates or waits to render: the only frames needed are timed or paced ones.
     private bool IsQuiescent()
     {
         return !animationScheduler.HasActiveAnimations
@@ -346,7 +364,7 @@ internal sealed class FrameOrchestrator : IDisposable
         spinnersActive:            NodePainter.HasActiveSpinners,
         chartAnimationsActive:     NodePainter.HasActiveChartAnimations,
         toastsActive:              NodePainter.HasActiveToasts,
-        continuousCanvasesActive:  NodePainter.HasActiveContinuousCanvases,
+        continuousCanvasesActive:  NodePainter.HasActiveContinuousCanvases || NodePainter.PacedInterval > 0f,
         stateTransitionsActive:    ControlStateAnimator.HasActiveTransitions,
         overlayAnimationsActive:   overlays.IsAnimating,
         timedWakesSupported:       ScheduleWake is not null,
@@ -596,10 +614,13 @@ internal sealed class FrameOrchestrator : IDisposable
         // can wake the loop then, it sleeps until the earlier of the two (a blink is then presented
         // without repainting; see TryPresentCaretBlink). Otherwise those keep it ticking, as do
         // spinners, animations and anything waiting to render.
+        // Something that moves, but not with every refresh, keeps the clock running at its own pace.
         repaintDue = NodePainter.NextRepaintDue;
         bool onlyTimedFramesNeeded = ScheduleWake is not null
             || (NodePainter.NextCaretToggle == 0 && !NodePainter.HasActiveToasts);
-        if (onlyTimedFramesNeeded && IsQuiescent())
+        bool isQuiescent = IsQuiescent();
+        PaceFrames(isQuiescent ? NodePainter.PacedInterval : 0f);
+        if (onlyTimedFramesNeeded && isQuiescent && NodePainter.PacedInterval == 0f)
         {
             frameRequested = false;
             cancelFrame();
@@ -749,6 +770,8 @@ internal sealed class FrameOrchestrator : IDisposable
 
     private void OnFrameRequested()
     {
+        // Whatever this is for doesn't wait for a slower pace.
+        PaceFrames(0f);
         if (!frameRequested && !disposed && !suspended)
         {
             frameRequested = true;

@@ -249,6 +249,13 @@ internal sealed class AccessibleTree
 
         if (IsLeaf(node, role))
         {
+            // The panel open among a list's tiles has content of its own. The list's children are its
+            // items, so the panel is read after the list.
+            if (node is IListViewNode { IsDetailBuilt: true, Detail: { } detail } tiled)
+            {
+                var rows = tiled.GetContentNode().LayoutData.Bounds;
+                Walk(detail, bounds.X + data.Padding.Left + rows.X, bounds.Y + data.Padding.Top + rows.Y, Intersect(clip, bounds), parent);
+            }
             return;
         }
 

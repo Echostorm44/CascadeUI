@@ -6327,12 +6327,15 @@ internal sealed partial class NodePainter
         }
         else
         {
-            // Placeholder: light gray rect with "No Image" text
-            ctx.DrawRect(bounds, new ColorValue("#2C2C2E"), radius: 4f);
-            ctx.DrawRect(bounds, stroke: new Stroke(new ColorValue("#3A3A3C"), 1f), radius: 4f);
-            PaintText("No Image", bounds, 0, new ColorValue("#636366"),
-                fontSize: theme.Typography.Scale.Body.Size,
-                alignment: TextAlignment.Center);
+            // Nothing to stand in for it: a plain surface while it loads, and words once it has failed.
+            ctx.DrawRect(bounds, theme.Colors.SurfaceAlt, radius: 4f);
+            if (img.LoadState == Imaging.ImageLoadState.Failed)
+            {
+                ctx.DrawRect(bounds, stroke: new Stroke(theme.Colors.Border, 1f), radius: 4f);
+                PaintText("No Image", bounds, 0, theme.Colors.TextMuted,
+                    fontSize: theme.Typography.Scale.Body.Size,
+                    alignment: TextAlignment.Center);
+            }
         }
     }
 

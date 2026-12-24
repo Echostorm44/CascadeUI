@@ -189,7 +189,8 @@ internal sealed partial class InputDispatcher
         float top = listBounds.Y + extent.Top - list.OffsetY;
         float maxTop = Math.Max(listBounds.Y, listBounds.Bottom - extent.Height);
         top = Math.Clamp(top, listBounds.Y, maxTop);
-        return new Rect(listBounds.X, top, listBounds.Width, extent.Height);
+        var (left, width) = list.ItemSpan(row, listBounds.Width);
+        return new Rect(listBounds.X + left, top, width, extent.Height);
     }
 
     /// <summary>
@@ -203,7 +204,7 @@ internal sealed partial class InputDispatcher
             return false;
         }
 
-        int row = list.RowIndexAt(evt.Y - list.ReorderBounds.Y);
+        int row = list.ItemIndexAt(evt.X - list.ReorderBounds.X, evt.Y - list.ReorderBounds.Y);
         if (row < 0)
         {
             return false;

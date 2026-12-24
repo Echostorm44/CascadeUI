@@ -153,6 +153,7 @@ internal sealed class Reconciler
         // list doesn't jump back to the top when its data changes.
         if (from is IListViewNode oldLv && to is IListViewNode newLv)
         {
+            newLv.AdoptTiles(oldLv);
             newLv.OffsetY = oldLv.OffsetY;
             newLv.LastScrolledIntoView = oldLv.LastScrolledIntoView;
         }

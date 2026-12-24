@@ -109,7 +109,7 @@ internal sealed partial class UiaRootElement : UiaFragment, IRawElementProviderS
         if (element is UiaElement list && tree[index].Node is IListViewNode { SectionCount: 0 } listNode)
         {
             var listBounds = tree[index].Bounds;
-            int row = listNode.RowIndexAt(point.Y - listBounds.Y - list.ContentInsetTop());
+            int row = listNode.ItemIndexAt(point.X - listBounds.X, point.Y - listBounds.Y - list.ContentInsetTop());
             if (row >= 0)
             {
                 return list.Row(row);

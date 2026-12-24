@@ -3,15 +3,10 @@ using System.Diagnostics.CodeAnalysis;
 namespace Cascade.UI;
 
 /// <summary>
-/// GPU-accelerated image display. Renders from a file <see cref="Path"/>, raw
-/// encoded <see cref="Data"/>, or a pre-decoded <see cref="ImageSource"/>. File
-/// and byte-array sources are decoded on first use via <see cref="ImageSource"/>
-/// (PNG and BMP; decoded results are cached by path).
-///
-/// NOT IMPLEMENTED: URL sources (the <see cref="Image(string, bool)"/> ctor) —
-/// async network loading has no loader yet and renders nothing. For non-PNG/BMP
-/// formats, decode with SharpImage and pass the resulting bytes or an
-/// <see cref="ImageSource"/>.
+/// GPU-accelerated image display: a file, a URL, encoded bytes, a decoded
+/// <see cref="ImageSource"/>, or a picture the app loads itself (from a database, say, or a
+/// thumbnail store). Files, URLs and the app's own loads run in the background and are kept in
+/// the <see cref="ImageCache"/>, so scrolling back shows them at once.
 /// </summary>
 [SuppressMessage("Naming", "CA1724", Justification = "SharpImage.Image namespace conflict is acceptable; type is fully qualified where needed.")]
 public sealed class Image : Node, IPumpedNode
@@ -42,6 +37,26 @@ public sealed class Image : Node, IPumpedNode
         Data = null;
         Source = null;
         Format = default;
+        LazyLoadEnabled = true;
+    }
+
+    /// <summary>
+    /// Creates an image from a picture the app loads itself: the thumbnail of a song, a map tile.
+    /// <paramref name="load"/> runs in the background the first time a picture with this
+    /// <paramref name="key"/> is near the view; every image with the key then shares it until the
+    /// <see cref="ImageCache"/> lets it go. Null, or an exception, shows the <see cref="OnError"/> content.
+    /// </summary>
+    /// <param name="key">What picture this is. A different picture needs a different key: put its version in it.</param>
+    /// <param name="load">
+    /// Returns the decoded picture, which belongs to the cache from then on (don't hand out one you keep).
+    /// The token is cancelled when the image is no longer near the view.
+    /// </param>
+    public Image(string key, Func<CancellationToken, Task<ImageSource?>> load)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentNullException.ThrowIfNull(load);
+        LoadKey = key;
+        Load = load;
         LazyLoadEnabled = true;
     }
 
@@ -78,6 +93,12 @@ public sealed class Image : Node, IPumpedNode
 
     /// <summary>Raw image bytes, or null.</summary>
     public ReadOnlyMemory<byte>? Data { get; }
+
+    /// <summary>What picture the app's own load gives, or null.</summary>
+    internal string? LoadKey { get; }
+
+    /// <summary>The app's own load, or null.</summary>
+    internal Func<CancellationToken, Task<ImageSource?>>? Load { get; }
 
     /// <summary>In-memory image source, or null.</summary>
     public ImageSource? Source { get; internal set; }
@@ -146,6 +167,39 @@ public sealed class Image : Node, IPumpedNode
 
     private ImageProcessingContext? processing;
 
+    // The cache key and load of a file, URL or the app's own picture, made once: every frame asks.
+    private string? cacheKey;
+    private Func<CancellationToken, Task<ImageSource?>>? cacheLoad;
+
+    // A modifier that changes how the picture is decoded: it is another picture to the cache.
+    private Image Redecode()
+    {
+        cacheKey = null;
+        cacheLoad = null;
+        return this;
+    }
+
+    private void PrepareLoad()
+    {
+        if (Load is { } own)
+        {
+            cacheKey = "own:" + LoadKey;
+            cacheLoad = own;
+            return;
+        }
+        var options = DecodeOptions;
+        if (Path is { } path)
+        {
+            cacheKey = "file:" + path + "\n" + options.Key;
+            cacheLoad = token => Imaging.ImageLoader.FetchAndDecodeAsync(File.ReadAllBytesAsync(path, token), options, token);
+        }
+        else if (Url is { } url)
+        {
+            cacheKey = "url:" + url + "\n" + options.Key;
+            cacheLoad = token => Imaging.ImageLoader.FetchAndDecodeAsync(Imaging.ImageLoader.FetchUrl(url, token), options, token);
+        }
+    }
+
     /// <summary>The decode options this image asks for.</summary>
     internal Imaging.ImageDecodeOptions DecodeOptions
     {
@@ -183,13 +237,13 @@ public sealed class Image : Node, IPumpedNode
         ImageSource? source = null;
         Imaging.ImageLoadState state;
         long arrived;
-        if (Path is { } path)
+        if (Path is not null || Url is not null || Load is not null)
         {
-            source = Imaging.ImageLoader.Get("file:" + path, () => File.ReadAllBytesAsync(path), DecodeOptions, start, out state, out arrived);
-        }
-        else if (Url is { } url)
-        {
-            source = Imaging.ImageLoader.Get("url:" + url, () => Imaging.ImageLoader.FetchUrl(url), DecodeOptions, start, out state, out arrived);
+            if (cacheKey is null)
+            {
+                PrepareLoad();
+            }
+            source = Imaging.ImageLoader.Get(cacheKey!, cacheLoad!, start, out state, out arrived);
         }
         else if (Data is { } data)
         {
@@ -201,7 +255,7 @@ public sealed class Image : Node, IPumpedNode
             string key = DecodeOptions.Key + "@" + (segment.Array is null ? 0 : segment.Offset) + ":" + data.Length;
             if (!perOptions.TryGetValue(key, out source))
             {
-                source = Imaging.ImageLoader.GetNow("data", data.ToArray(), DecodeOptions, out _, out _);
+                source = Imaging.ImageLoader.DecodeNow(data.ToArray(), DecodeOptions);
                 perOptions[key] = source;
             }
             state = source is null ? Imaging.ImageLoadState.Failed : Imaging.ImageLoadState.Loaded;
@@ -343,7 +397,7 @@ public sealed class Image : Node, IPumpedNode
     public Image AutoRotate(bool enabled)
     {
         AutoRotateEnabled = enabled;
-        return this;
+        return Redecode();
     }
 
     // ── SVG ───────────────────────────────────────────────────────────
@@ -352,14 +406,14 @@ public sealed class Image : Node, IPumpedNode
     public Image SvgColor(ColorValue color)
     {
         SvgColorOverride = color;
-        return this;
+        return Redecode();
     }
 
     /// <summary>Replaces specific hex colors in an SVG for theme adaptation.</summary>
     public Image SvgColorMap(IReadOnlyDictionary<string, ColorValue> colorMap)
     {
         SvgColorMapOverride = colorMap;
-        return this;
+        return Redecode();
     }
 
     // ── Zoom and pan ──────────────────────────────────────────────────
@@ -384,7 +438,7 @@ public sealed class Image : Node, IPumpedNode
         pipeline(context);
         ProcessingOperations = context.Operations;
         processing = context;
-        return this;
+        return Redecode();
     }
 
     // ── Static helpers ────────────────────────────────────────────────

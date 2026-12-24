@@ -207,6 +207,7 @@ internal static class NodeDiffer
             Markdown md => [md.Tree],
             NavigationBar navBar => [navBar.Tree],
             NavItem navItem => [navItem.Content],
+            IListViewNode { Detail: { } detail } => [detail],
             Image picture when !picture.PlaceholderNode.IsLayoutEmpty || !picture.ErrorNode.IsLayoutEmpty => Adornments(picture.PlaceholderNode, picture.ErrorNode),
             QrCode { HasLogo: true, LogoNode.IsLayoutEmpty: false } qrLogo => [qrLogo.LogoNode],
             TextInput adorned when !adorned.PrefixNode.IsLayoutEmpty || !adorned.SuffixNode.IsLayoutEmpty => Adornments(adorned.PrefixNode, adorned.SuffixNode),

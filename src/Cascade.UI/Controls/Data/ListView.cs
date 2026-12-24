@@ -111,14 +111,34 @@ internal interface IListViewNode
     void SelectIndex(int index);
     /// <summary>Activates the item (Enter or double-click): raises OnActivate.</summary>
     void ActivateIndex(int index);
+    /// <summary>The item was clicked, once: raises OnItemClick.</summary>
+    void ClickIndex(int index);
     /// <summary>The index ScrollIntoView asked for, or -1.</summary>
     int ScrollIntoViewIndex { get; }
     /// <summary>The last index scrolled into view — carried across re-renders by the reconciler.</summary>
     int LastScrolledIntoView { get; set; }
-    /// <summary>The row at <paramref name="localY"/> (list-relative, logical px), or -1.</summary>
-    int RowIndexAt(float localY);
-    /// <summary>A row's top (content coordinates) and height, or null before layout.</summary>
+    /// <summary>The item at a point (list-relative, logical px), or -1.</summary>
+    int ItemIndexAt(float localX, float localY);
+    /// <summary>An item's top (content coordinates) and height, or null before layout.</summary>
     (float Top, float Height)? RowExtent(int index);
+    /// <summary>An item's left edge and width within a list <paramref name="listWidth"/> wide: all of it, except for tiles.</summary>
+    (float Left, float Width) ItemSpan(int index, float listWidth);
+
+    // ── Tiles (see ListView{T}.Tiles) ──
+    /// <summary>Whether the items are laid out as tiles.</summary>
+    bool IsTiled { get; }
+    /// <summary>Items side by side: 1 for a list.</summary>
+    int Columns { get; }
+    /// <summary>The gap round the tiles.</summary>
+    float TilePadding { get; }
+    /// <summary>The open panel (see <see cref="ListView{T}.Expand"/>): a child of the list like any other, so what is in it keeps its state.</summary>
+    Node? Detail { get; }
+    /// <summary>Whether the open panel is near enough to the view to be laid out.</summary>
+    bool IsDetailBuilt { get; }
+    /// <summary>Takes over where the tiles were from the node this one replaces.</summary>
+    void AdoptTiles(IListViewNode previous);
+    /// <summary>Works out the tiles for a width and view height, and the scroll offset that keeps what is looked at in place.</summary>
+    void ArrangeTiles(float width, float viewport);
 
     // ── Context menu (flat lists) ──
     /// <summary>Whether <see cref="ListView{T}.ItemContextMenu"/> is configured (flat lists only).</summary>
@@ -134,7 +154,7 @@ internal interface IListViewNode
 /// collection size.
 /// </summary>
 /// <typeparam name="T">The type of items in the list.</typeparam>
-public sealed class ListView<T> : Node, IListViewNode
+public sealed partial class ListView<T> : Node, IListViewNode
 {
     /// <summary>
     /// Creates a flat virtualized list.
@@ -217,6 +237,7 @@ public sealed class ListView<T> : Node, IListViewNode
     internal Func<T, SwipeActionSet?>? swipeActionsFactory;
     internal Func<T, IReadOnlyList<ContextMenuItem>>? contextMenuFactory;
     internal Action<T>? onActivateHandler;
+    private Action<T>? onItemClickHandler;
     private Func<T, string>? itemAccessibleName;
     internal bool selectionHighlight = true;
     private bool plain;
@@ -318,6 +339,17 @@ public sealed class ListView<T> : Node, IListViewNode
     public ListView<T> OnActivate(Action<T> onActivate)
     {
         onActivateHandler = onActivate;
+        return this;
+    }
+
+    /// <summary>
+    /// Called when an item is clicked, selected already or not, after the selection has moved to it. Moving the
+    /// selection with the arrow keys does not call it, nor does the second press of a double-click, which is
+    /// <see cref="OnActivate"/>.
+    /// </summary>
+    public ListView<T> OnItemClick(Action<T> onItemClick)
+    {
+        onItemClickHandler = onItemClick;
         return this;
     }
 
@@ -510,9 +542,24 @@ public sealed class ListView<T> : Node, IListViewNode
         }
     }
 
-    int IListViewNode.RowIndexAt(float localY)
+    void IListViewNode.ClickIndex(int index)
+    {
+        if (index >= 0 && index < Items.Count)
+        {
+            onItemClickHandler?.Invoke(Items[index]);
+        }
+    }
+
+    (float Left, float Width) IListViewNode.ItemSpan(int index, float listWidth) =>
+        IsTiled && tilesArranged && index >= 0 && index < tiles.Count ? (tiles.TileBounds(index).X, tiles.TileWidth) : (0f, listWidth);
+
+    int IListViewNode.ItemIndexAt(float localX, float localY)
     {
         float contentY = localY + offsetY;
+        if (IsTiled)
+        {
+            return tilesArranged ? tiles.IndexAt(localX, contentY) : -1;
+        }
         if (fixedItemHeight is { } ih && ih > 0f)
         {
             int row = (int)(contentY / ih);
@@ -537,6 +584,10 @@ public sealed class ListView<T> : Node, IListViewNode
         if (index < 0 || index >= Items.Count)
         {
             return null;
+        }
+        if (IsTiled)
+        {
+            return tilesArranged ? (tiles.TileBounds(index).Y, tiles.TileHeight) : null;
         }
         if (fixedItemHeight is { } ih && ih > 0f)
         {
@@ -628,7 +679,7 @@ public sealed class ListView<T> : Node, IListViewNode
     private int reorderToIndex = -1;
 
     bool IListViewNode.IsReorderable =>
-        reorderableEnabled && onReorderHandler is not null && Sections is null && Items.Count > 1;
+        reorderableEnabled && onReorderHandler is not null && Sections is null && Items.Count > 1 && !IsTiled;
     Rect IListViewNode.ReorderBounds { get => reorderBounds; set => reorderBounds = value; }
     int IListViewNode.ReorderFromIndex { get => reorderFromIndex; set => SetContentField(ref reorderFromIndex, value); }
     int IListViewNode.ReorderToIndex { get => reorderToIndex; set => SetContentField(ref reorderToIndex, value); }
@@ -655,7 +706,7 @@ public sealed class ListView<T> : Node, IListViewNode
         get => offsetY;
         set
         {
-            if (((IListViewNode)this).CanVirtualize)
+            if (!IsTiled && ((IListViewNode)this).CanVirtualize)
             {
                 SetContentField(ref offsetY, value);
             }
@@ -684,7 +735,7 @@ public sealed class ListView<T> : Node, IListViewNode
     private const float SwipeButtonW = 72f;
 
     float IListViewNode.ContentWidth { get => contentWidth; set => SetContentField(ref contentWidth, value); }
-    bool IListViewNode.HasSwipeActions => swipeActionsFactory is not null && Sections is null;
+    bool IListViewNode.HasSwipeActions => swipeActionsFactory is not null && Sections is null && !IsTiled;
     int IListViewNode.SwipeRowIndex { get => swipeRowIndex; set => SetContentField(ref swipeRowIndex, value); }
     float IListViewNode.SwipeOffsetX { get => swipeOffsetX; set => SetContentField(ref swipeOffsetX, value); }
     float IListViewNode.SwipeButtonWidth => SwipeButtonW;
@@ -803,6 +854,11 @@ public sealed class ListView<T> : Node, IListViewNode
     /// </summary>
     public Node GetContentNode()
     {
+        if (IsTiled)
+        {
+            return BuildTiles();
+        }
+
         if (contentNode is not null)
         {
             return contentNode;

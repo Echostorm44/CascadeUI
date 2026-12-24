@@ -308,7 +308,8 @@ internal sealed partial class UiaElement : UiaFragment,
         }
 
         float top = listBounds.Y + list!.ContentInsetTop() + extent.Top - ListNode.OffsetY;
-        return new Rect(listBounds.X, top, listBounds.Width, extent.Height);
+        var (left, width) = ListNode.ItemSpan(index, listBounds.Width);
+        return new Rect(listBounds.X + left, top, width, extent.Height);
     }
 
     /// <summary>For a list element: the gap between its top edge and where its rows start (its padding).</summary>

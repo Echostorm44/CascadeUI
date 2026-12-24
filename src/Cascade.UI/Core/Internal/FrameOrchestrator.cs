@@ -45,6 +45,9 @@ internal sealed class FrameOrchestrator : IDisposable
     // blink can be presented from it (see TryPresentCaretBlink). Anything that could change what that
     // stream should contain without requesting a frame clears it.
     private bool retainedFrameValid;
+
+    // This window's frames for the picture cache: what its latest one asked for is on show.
+    private readonly Imaging.ImageFrameClock imageClock = new();
     private ulong retainedFrameHandle;
 
     // A full repaint is due at this Stopwatch timestamp (a toast's expiry); 0 = none.
@@ -492,6 +495,7 @@ internal sealed class FrameOrchestrator : IDisposable
         long layoutStart = Stopwatch.GetTimestamp();
 #endif
         DiagnosticsHub.BeginLayout();
+        Imaging.ImageLoader.BeginFrame(imageClock);
         PerformLayout();
         DiagnosticsHub.EndLayout();
         FocusManager.ApplyMountFocus();
@@ -577,6 +581,7 @@ internal sealed class FrameOrchestrator : IDisposable
         DevTools.PerformancePanel.RecordFrame(frameTimeMs, layoutTimeMs, renderTimeMs, gpuTimeMs, 16.67f);
 #endif
         DiagnosticsHub.EndPaint();
+        Imaging.ImageLoader.EndFrame();
         DiagnosticsHub.EndFrame();
 
         // Screen readers: focus and state change events. Returns at once while no assistive
@@ -803,6 +808,7 @@ internal sealed class FrameOrchestrator : IDisposable
         }
 
         disposed = true;
+        imageClock.Close();
 
         renderScheduler.FrameRequested -= OnFrameRequested;
         animationScheduler.FrameRequested -= OnFrameRequested;

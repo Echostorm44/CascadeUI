@@ -1446,6 +1446,18 @@ internal static class LayoutSolver
             lvn.ContentWidth = constraints.MaxWidth;
         }
 
+        if (lvn.IsTiled)
+        {
+            const float unboundedWidth = 800f;
+            float across = float.IsPositiveInfinity(constraints.MaxWidth) ? unboundedWidth : constraints.MaxWidth;
+            lvn.ArrangeTiles(across, constraints.MaxHeight);
+            Node rows = lvn.GetContentNode();
+            float inner = MathF.Max(1f, across - (2f * lvn.TilePadding));
+            MeasureChild(rows, new LayoutConstraints(inner, inner, 0f, float.PositiveInfinity));
+            PositionChild(rows, lvn.TilePadding, lvn.ContentOffsetY);
+            return new Size(constraints.ConstrainWidth(across), constraints.ConstrainHeight(lvn.ViewportHeight));
+        }
+
         // Virtualized path: a flat list with a fixed item height and a bounded
         // viewport. The list owns its scroll offset and builds only the on-screen
         // slice, so cost is bounded by the viewport, not by the item count.

@@ -1097,7 +1097,7 @@ internal sealed partial class InputDispatcher
         {
             return;
         }
-        int row = list.RowIndexAt(evt.Y - list.ReorderBounds.Y);
+        int row = list.ItemIndexAt(evt.X - list.ReorderBounds.X, evt.Y - list.ReorderBounds.Y);
         if (row < 0 || row == list.SelectedIndex)
         {
             return;
@@ -2253,7 +2253,7 @@ internal sealed partial class InputDispatcher
             && HitTester.FindSelectableListViewAt(rootNode, evt.X, evt.Y) is { } selLv)
         {
             clickedList = selLv as Node;
-            int row = selLv.RowIndexAt(evt.Y - selLv.ReorderBounds.Y);
+            int row = selLv.ItemIndexAt(evt.X - selLv.ReorderBounds.X, evt.Y - selLv.ReorderBounds.Y);
             if (row >= 0)
             {
                 selLv.SelectIndex(row);
@@ -2264,6 +2264,10 @@ internal sealed partial class InputDispatcher
                 if (evt.ClickCount >= 2)
                 {
                     selLv.ActivateIndex(row);
+                }
+                else
+                {
+                    selLv.ClickIndex(row);
                 }
                 RequestRepaint?.Invoke();
             }
@@ -5309,7 +5313,8 @@ internal sealed partial class InputDispatcher
     /// <summary>
     /// Walks from the focused node upward looking for a KeyHandler with a matching binding.
     /// </summary>
-    // Up/Down/Home/End/PageUp/PageDown move the selection (scrolling it into view); Enter activates.
+    // Up/Down/Home/End/PageUp/PageDown move the selection (scrolling it into view), and Left/Right among
+    // tiles; Enter activates.
     private static bool HandleListViewKeyboard(IListViewNode list, NativeKeyEvent evt)
     {
         if (evt.Modifiers != ModifierKeys.None || list.ItemCount == 0)
@@ -5330,14 +5335,20 @@ internal sealed partial class InputDispatcher
 
         int page = Math.Max(1, (int)(list.ViewportHeight / Math.Max(1f, list.RowExtent(Math.Max(current, 0))?.Height ?? list.GetItemHeight())) - 1);
         int last = list.ItemCount - 1;
+        int columns = list.Columns;
+        int column = Math.Max(current, 0) % columns;
         int target = evt.Key switch
         {
-            Key.Down => current < 0 ? 0 : Math.Min(last, current + 1),
-            Key.Up => current < 0 ? 0 : Math.Max(0, current - 1),
+            Key.Down or Key.Up or Key.Left or Key.Right when current < 0 && (list.IsTiled || evt.Key is Key.Down or Key.Up) => 0,
+            // Down from the last full row reaches the end of a shorter one below it.
+            Key.Down => current / columns < last / columns ? Math.Min(last, current + columns) : current,
+            Key.Up => current >= columns ? current - columns : current,
+            Key.Right when list.IsTiled => Math.Min(last, current + 1),
+            Key.Left when list.IsTiled => Math.Max(0, current - 1),
             Key.Home => 0,
             Key.End => last,
-            Key.PageDown => Math.Min(last, Math.Max(current, 0) + page),
-            Key.PageUp => Math.Max(0, current - page),
+            Key.PageDown => Math.Min(last, Math.Max(current, 0) + (page * columns)),
+            Key.PageUp => Math.Max(column, current - (page * columns)),
             _ => -1,
         };
         if (target < 0)

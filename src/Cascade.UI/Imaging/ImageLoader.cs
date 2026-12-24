@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using SharpImageFrame = SharpImage.Image.ImageFrame;
 
@@ -47,102 +46,319 @@ internal sealed record ImageDecodeOptions(
 }
 
 /// <summary>
+/// One window's frames, as the picture cache sees them: a picture asked for in a window's latest frame is
+/// on show there, however long ago that frame was.
+/// </summary>
+internal sealed class ImageFrameClock
+{
+    /// <summary>The latest frame, or -1 once the window is closed.</summary>
+    internal long Frame { get; private set; }
+
+    internal void Advance() => Frame++;
+
+    internal void Close() => Frame = -1;
+}
+
+/// <summary>
 /// Loads and decodes <see cref="Image"/> pictures off the UI thread (a large photo decoding on it froze
-/// the app), caches them process-wide by source and options, and remembers when each arrived (for the
-/// fade-in). Files, byte arrays and URLs all come through here. A source that fails is remembered as
-/// failed, so it isn't fetched again every frame.
+/// the app), a few at a time, and shares them by source and options. Each frame says which pictures it
+/// wants: a load nothing wants any more is cancelled (tiles that scrolled by), and when the decoded
+/// pictures outgrow <see cref="ImageCache.MemoryBudget"/> those longest out of sight are let go, never one
+/// on show. A source that fails is remembered as failed, so it isn't fetched again every frame.
 /// </summary>
 internal static class ImageLoader
 {
-    private static readonly ConcurrentDictionary<string, ImageSource?> Cache = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, long> ArrivedAt = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, byte> InFlight = new(StringComparer.Ordinal);
+    private sealed class Entry
+    {
+        internal required string Key;
+        internal required Func<CancellationToken, Task<ImageSource?>> Load;
+        internal ImageLoadState State = ImageLoadState.Loading;
+        internal ImageSource? Source;
+        internal long ArrivedAt;
+        internal long LastWanted;
+        // Asked for outside any window's frame: nobody's frame can say it is no longer wanted.
+        internal bool OutsideFrames;
+        internal bool Dropped;
+        internal CancellationTokenSource? Cancellation;
+        internal SynchronizationContext? Ui;
+        // The windows that want it and the frame each last did: nearly always one.
+        internal readonly List<(ImageFrameClock Clock, long Frame)> WantedIn = new(1);
+
+        internal long Bytes => Source is { } source ? (long)source.Width * source.Height * 4 : 0;
+
+        internal bool IsWanted
+        {
+            get
+            {
+                foreach (var (clock, frame) in WantedIn)
+                {
+                    if (clock.Frame == frame)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+    }
+
+    // Decoding is processor work: enough at once to fill a screen quickly, not enough to stall the app.
+    private static readonly int MaxAtOnce = Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
+
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<string, Entry> Entries = new(StringComparer.Ordinal);
+    private static readonly List<Entry> Underway = [];
+    private static readonly Queue<Entry> Waiting = new();
+    private static int running;
+    private static long bytesHeld;
+    private static long budget = 256L * 1024 * 1024;
     private static readonly Lazy<HttpClient> Http = new(() => new HttpClient { Timeout = TimeSpan.FromSeconds(30) });
+
+    // The window whose frame is being laid out and painted on this thread.
+    [ThreadStatic]
+    private static ImageFrameClock? currentClock;
 
     /// <summary>The HTTP client for downloads (images, Markdown sources).</summary>
     internal static HttpClient SharedHttp => Http.Value;
 
+    internal static long Budget
+    {
+        get => Interlocked.Read(ref budget);
+        set => Interlocked.Exchange(ref budget, value);
+    }
+
+    internal static long BytesHeld => Interlocked.Read(ref bytesHeld);
+
+    /// <summary>Loads queued or running.</summary>
+    internal static int LoadsUnderway
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return Underway.Count;
+            }
+        }
+    }
+
     /// <summary>
-    /// The picture for <paramref name="sourceKey"/> decoded with <paramref name="options"/>, or null while
-    /// it loads (or when it failed). <paramref name="start"/> false only looks (a lazy image off screen).
+    /// The picture for <paramref name="key"/>, or null while it loads (or when it failed).
+    /// <paramref name="start"/> false only looks (a lazy image off screen). <paramref name="load"/> runs
+    /// off the UI thread; the picture it returns belongs to the cache.
     /// </summary>
-    internal static ImageSource? Get(string sourceKey, Func<Task<byte[]>> fetch, ImageDecodeOptions options, bool start,
+    internal static ImageSource? Get(string key, Func<CancellationToken, Task<ImageSource?>> load, bool start,
         out ImageLoadState state, out long arrivedTimestamp)
     {
-        string key = sourceKey + "\n" + options.Key;
-        if (Cache.TryGetValue(key, out var cached))
+        lock (Gate)
         {
-            state = cached is null ? ImageLoadState.Failed : ImageLoadState.Loaded;
-            arrivedTimestamp = ArrivedAt.GetValueOrDefault(key);
-            return cached;
-        }
-
-        arrivedTimestamp = 0;
-        if (!start && !InFlight.ContainsKey(key))
-        {
-            state = ImageLoadState.NotStarted;
-            return null;
-        }
-
-        state = ImageLoadState.Loading;
-        if (InFlight.TryAdd(key, 0))
-        {
-            var uiContext = SynchronizationContext.Current;
-            _ = Task.Run(async () =>
+            if (!Entries.TryGetValue(key, out var entry))
             {
-                ImageSource? decoded;
-                try
+                arrivedTimestamp = 0;
+                if (!start)
                 {
-                    decoded = Decode(await fetch().ConfigureAwait(false), options);
+                    state = ImageLoadState.NotStarted;
+                    return null;
                 }
-                catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException
-                    or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or InvalidOperationException)
+                entry = new Entry { Key = key, Load = load, Ui = SynchronizationContext.Current };
+                Entries.Add(key, entry);
+                Underway.Add(entry);
+                Waiting.Enqueue(entry);
+                if (running < MaxAtOnce)
                 {
-                    decoded = null;
+                    running++;
+                    _ = Task.Run(LoadWaitingAsync);
                 }
+            }
 
-                Cache[key] = decoded;
-                ArrivedAt[key] = Stopwatch.GetTimestamp();
-                InFlight.TryRemove(key, out _);
-
-                // Frame scheduling is UI-thread affine: marshal the repaint request back.
-                if (uiContext is not null)
-                {
-                    uiContext.Post(static _ => SharedScheduler.Instance.RequestFrame(), null);
-                }
-                else
-                {
-                    SharedScheduler.Instance.RequestFrame();
-                }
-            });
+            MarkWanted(entry);
+            state = entry.State;
+            arrivedTimestamp = entry.ArrivedAt;
+            return entry.Source;
         }
-        return null;
     }
 
-    /// <summary>Decodes on the calling thread (a byte array the app already holds).</summary>
-    internal static ImageSource? GetNow(string sourceKey, byte[] data, ImageDecodeOptions options, out ImageLoadState state, out long arrivedTimestamp)
+    private static void MarkWanted(Entry entry)
     {
-        string key = sourceKey + "\n" + options.Key;
-        if (!Cache.TryGetValue(key, out var source))
+        entry.LastWanted = Stopwatch.GetTimestamp();
+        if (currentClock is not { } clock)
         {
+            entry.OutsideFrames = true;
+            return;
+        }
+        for (int i = 0; i < entry.WantedIn.Count; i++)
+        {
+            if (ReferenceEquals(entry.WantedIn[i].Clock, clock))
+            {
+                entry.WantedIn[i] = (clock, clock.Frame);
+                return;
+            }
+        }
+        entry.WantedIn.RemoveAll(static wanted => wanted.Clock.Frame < 0);
+        entry.WantedIn.Add((clock, clock.Frame));
+    }
+
+    private static async Task LoadWaitingAsync()
+    {
+        while (true)
+        {
+            Entry entry;
+            CancellationToken token;
+            lock (Gate)
+            {
+                Entry? next = null;
+                while (next is null && Waiting.TryDequeue(out var waiting))
+                {
+                    next = waiting.Dropped ? null : waiting;
+                }
+                if (next is null)
+                {
+                    running--;
+                    return;
+                }
+                entry = next;
+                entry.Cancellation = new CancellationTokenSource();
+                token = entry.Cancellation.Token;
+            }
+
+            ImageSource? picture;
             try
             {
-                source = Decode(data, options);
+                picture = await entry.Load(token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException)
+#pragma warning disable CA1031 // Whatever a damaged picture or a failed download throws, the image shows its error content.
+            catch (Exception)
+#pragma warning restore CA1031
             {
-                source = null;
+                picture = null;
             }
-            Cache[key] = source;
-            ArrivedAt[key] = Stopwatch.GetTimestamp();
+            Arrived(entry, picture);
         }
-        state = source is null ? ImageLoadState.Failed : ImageLoadState.Loaded;
-        arrivedTimestamp = ArrivedAt.GetValueOrDefault(key);
-        return source;
     }
 
+    private static void Arrived(Entry entry, ImageSource? picture)
+    {
+        lock (Gate)
+        {
+            entry.Cancellation?.Dispose();
+            entry.Cancellation = null;
+            if (entry.Dropped)
+            {
+                // Never drawn, so nothing of it is on a GPU.
+                picture?.Dispose();
+                return;
+            }
+            Underway.Remove(entry);
+            entry.Source = picture;
+            entry.State = picture is null ? ImageLoadState.Failed : ImageLoadState.Loaded;
+            entry.ArrivedAt = Stopwatch.GetTimestamp();
+            Interlocked.Add(ref bytesHeld, entry.Bytes);
+        }
+
+        // Frame scheduling is UI-thread affine: marshal the repaint request back.
+        if (entry.Ui is { } ui)
+        {
+            ui.Post(static _ => SharedScheduler.Instance.RequestFrame(), null);
+        }
+        else
+        {
+            SharedScheduler.Instance.RequestFrame();
+        }
+    }
+
+    /// <summary>A window's frame starts: pictures asked for on this thread until <see cref="EndFrame"/> are wanted by it.</summary>
+    internal static void BeginFrame(ImageFrameClock clock)
+    {
+        clock.Advance();
+        currentClock = clock;
+    }
+
+    /// <summary>
+    /// The frame is laid out and painted: loads it no longer wants are cancelled, and pictures over the
+    /// memory budget let go. On the UI thread, which owns the pictures' GPU copies.
+    /// </summary>
+    internal static void EndFrame()
+    {
+        currentClock = null;
+        List<ImageSource>? letGo = null;
+        lock (Gate)
+        {
+            for (int i = Underway.Count - 1; i >= 0; i--)
+            {
+                var entry = Underway[i];
+                if (!entry.OutsideFrames && !entry.IsWanted)
+                {
+                    entry.Dropped = true;
+                    entry.Cancellation?.Cancel();
+                    Entries.Remove(entry.Key);
+                    Underway.RemoveAt(i);
+                }
+            }
+            if (BytesHeld > Budget)
+            {
+                letGo = LetGo();
+            }
+        }
+        if (letGo is not null)
+        {
+            foreach (var picture in letGo)
+            {
+                picture.Dispose();
+            }
+        }
+    }
+
+    // The pictures longest out of sight, down to a little under the budget so the next few arrivals fit.
+    private static List<ImageSource> LetGo()
+    {
+        long target = Budget - (Budget / 8);
+        var outOfSight = new List<Entry>();
+        foreach (var entry in Entries.Values)
+        {
+            if (entry.Source is not null && !entry.IsWanted)
+            {
+                outOfSight.Add(entry);
+            }
+        }
+        outOfSight.Sort(static (a, b) => a.LastWanted.CompareTo(b.LastWanted));
+
+        var letGo = new List<ImageSource>();
+        foreach (var entry in outOfSight)
+        {
+            if (BytesHeld <= target)
+            {
+                break;
+            }
+            Interlocked.Add(ref bytesHeld, -entry.Bytes);
+            Entries.Remove(entry.Key);
+            letGo.Add(entry.Source!);
+        }
+        return letGo;
+    }
+
+    /// <summary>Decodes encoded picture bytes on the calling thread, or null when they are no picture.</summary>
+    internal static ImageSource? DecodeNow(byte[] data, ImageDecodeOptions options)
+    {
+        try
+        {
+            return Decode(data, options);
+        }
+#pragma warning disable CA1031 // As above: a damaged picture shows the error content.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A file or URL picture's load: fetch the bytes, then decode them.</summary>
+    internal static async Task<ImageSource?> FetchAndDecodeAsync(Task<byte[]> fetch, ImageDecodeOptions options, CancellationToken cancellation)
+    {
+        byte[] data = await fetch.ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        return Decode(data, options);
+    }
     /// <summary>Fetches a URL's bytes.</summary>
-    internal static Task<byte[]> FetchUrl(string url) => Http.Value.GetByteArrayAsync(new Uri(url));
+    internal static Task<byte[]> FetchUrl(string url, CancellationToken cancellation) => Http.Value.GetByteArrayAsync(new Uri(url), cancellation);
 
     private static ImageSource Decode(byte[] data, ImageDecodeOptions options)
     {
@@ -165,7 +381,7 @@ internal static class ImageLoader
         {
             RoundCorners(rgba, width, height, options.CornerRadius);
         }
-        return ImageSource.FromBytes(rgba, width, height);
+        return ImageSource.FromPixels(rgba, width, height);
     }
 
     private static bool FormatRegistryIsSvg(byte[] data) =>

@@ -457,9 +457,17 @@ internal static class HitTester
             return FindListViewAt(rendered, x, y, predicate);
         }
 
-        if (root is IListViewNode lv && predicate(lv) && lv.ReorderBounds.Contains(new Point(x, y)))
+        if (root is IListViewNode lv && lv.ReorderBounds.Contains(new Point(x, y)))
         {
-            return lv;
+            // A list in the panel open among this one's tiles is nearer to the pointer.
+            if (lv.IsDetailBuilt && FindListViewAt(lv.Detail!, x, y, predicate) is { } inner)
+            {
+                return inner;
+            }
+            if (predicate(lv))
+            {
+                return lv;
+            }
         }
 
         var children = GetChildren(root);

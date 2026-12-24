@@ -614,6 +614,17 @@ internal sealed class Win32Window : IDisposable
         }
     }
 
+    /// <summary>Where the mouse pointer is now, in the window's logical coordinates.</summary>
+    internal Point PointerPosition
+    {
+        get
+        {
+            Win32.GetCursorPos(out Win32.POINT at);
+            Win32.ScreenToClient(handle, ref at);
+            return new Point(at.x / DpiScale, at.y / DpiScale);
+        }
+    }
+
     /// <summary>Removes (or restores) the caption and borders; see <see cref="frameless"/>.</summary>
     internal void SetFrameless(bool enabled, bool resizable)
     {
@@ -1076,7 +1087,7 @@ internal sealed class Win32Window : IDisposable
 
     // Enumerates the file paths carried by a WM_DROPFILES HDROP. Passing 0xFFFFFFFF
     // as the index returns the count; each path is then read into a right-sized buffer.
-    private static string[] QueryDroppedFiles(nint hDrop)
+    internal static string[] QueryDroppedFiles(nint hDrop)
     {
         uint count = Win32.DragQueryFileW(hDrop, 0xFFFFFFFF, null, 0);
         if (count == 0)

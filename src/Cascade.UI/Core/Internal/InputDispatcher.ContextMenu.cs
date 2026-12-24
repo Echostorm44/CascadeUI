@@ -784,9 +784,8 @@ internal sealed partial class InputDispatcher
             pressedNode = null;
         }
 
-        dragDropPending = false;
-        dragDropSourceNode = null;
-        dragDropPayload = null;
+        heldListClick = null;
+        ReleaseHeldDrag();
         listReorderLv = null;
         listReorderActive = false;
         if (!swipeActive && swipeLv is { SwipeRowIndex: < 0 })

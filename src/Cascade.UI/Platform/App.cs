@@ -207,6 +207,21 @@ public static class App
         }
     }
 
+    /// <summary>
+    /// Makes this the kind of thread the system's drag and drop, its dialogs and the clipboard need. .NET starts a program's
+    /// main thread as the other kind unless Main says [STAThread], and lets it change only by way of Unknown.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void EnterWindowThreadApartment()
+    {
+        Thread thread = Thread.CurrentThread;
+        if (thread.GetApartmentState() != ApartmentState.STA)
+        {
+            thread.TrySetApartmentState(ApartmentState.Unknown);
+            thread.TrySetApartmentState(ApartmentState.STA);
+        }
+    }
+
     private static void RunWindows<TRoot>(AppConfig config) where TRoot : Component, new()
     {
         // Single-instance gate. If another instance is already running, forward
@@ -226,6 +241,7 @@ public static class App
         }
 
         Win32Window.EnableDpiAwareness();
+        EnterWindowThreadApartment();
 
         var loop = new Win32MessageLoop();
         var window = new Win32Window();
@@ -240,7 +256,9 @@ public static class App
         Clipboard.AttachWindow(window.Handle);
 
         Win32CaretSettings.Refresh();
+#pragma warning disable CA2000 // disposed when the window is destroyed
         var frameClock = new Win32FrameClock(window.Handle);
+#pragma warning restore CA2000
         var orchestrator = new FrameOrchestrator(
             requestFrame: () => frameClock.Start(),
             cancelFrame:  () => frameClock.Stop());
@@ -355,7 +373,14 @@ public static class App
 
         window.FilesDropped = (files) =>
         {
-            filesDroppedHandler?.Invoke(files);
+            // Where the pointer is, as a program run as administrator is told no more than the files.
+            Point at = window.PointerPosition;
+            var dropped = Win32DragDrop.Describe(files, withSizes: true);
+            orchestrator.Input.OsDragOver(dropped, at.X, at.Y);
+            if (!orchestrator.Input.OsDrop(dropped))
+            {
+                filesDroppedHandler?.Invoke(files);
+            }
         };
 
         // Primary instance: when a second launch forwards its arguments, surface
@@ -452,6 +477,11 @@ public static class App
         orchestrator.Input.BeginWindowDrag = window.BeginDrag;
         orchestrator.Input.RequestPointerCapture = window.SetPointerCapture;
 
+        // Files from other programs, and ours to them. Without it the window still takes files, by WM_DROPFILES.
+        var dragDrop = Win32DragDrop.Attach(window.Handle, () => orchestrator.Input, () => window.DpiScale,
+            () => filesDroppedHandler is not null, files => filesDroppedHandler?.Invoke(files));
+        orchestrator.Input.RequestOsDrag = dragDrop is null ? null : dragDrop.Run;
+
         // Screen readers: answer WM_GETOBJECT with the window's UI Automation tree. Nothing is
         // built until assistive technology first asks; see UiaProvider.
         var accessibility = new UiaProvider();
@@ -466,6 +496,7 @@ public static class App
         var onDestroyed = window.Destroyed;
         window.Destroyed = () =>
         {
+            dragDrop?.Detach();
             AccessibilityTreeBuilder.SetPlatformBridge(null);
             accessibility.Shutdown();
             onDestroyed?.Invoke();

@@ -8,7 +8,10 @@ public record DropPosition
     /// <summary>Pixel coordinates relative to the drop target's origin.</summary>
     public required Point Point { get; init; }
 
-    /// <summary>For list-style drop targets, the insertion index between items.</summary>
+    /// <summary>
+    /// When the target is a list or a grid, before which row the pointer is, from 0 to the number of rows, as they are
+    /// shown. Always 0 for other targets, tiles, and rows in groups or with details.
+    /// </summary>
     public required int Index { get; init; }
 }
 
@@ -24,7 +27,13 @@ public enum DragFeedbackKind
     Border,
 
     /// <summary>No automatic visual feedback.</summary>
-    None
+    None,
+
+    /// <summary>
+    /// A line between the two items of a <see cref="ListView{T}"/>, <see cref="DataGrid{T}"/> or <see cref="DataTable{T}"/>
+    /// where the data would land: at <see cref="DropPosition.Index"/>.
+    /// </summary>
+    InsertionLine
 }
 
 /// <summary>
@@ -181,7 +190,10 @@ public static class DragDropExtensions
         return node;
     }
 
-    /// <summary>Enables dragging content out of the app to the OS file manager.</summary>
+    /// <summary>
+    /// Lets the user drop a <c>.Draggable()</c> node on other programs, as files. They are asked for only when a program
+    /// wants them, and always copied, never moved.
+    /// </summary>
     public static T DragToOs<T>(this T node, Func<OsDragExport> export) where T : Node
     {
         ArgumentNullException.ThrowIfNull(node);

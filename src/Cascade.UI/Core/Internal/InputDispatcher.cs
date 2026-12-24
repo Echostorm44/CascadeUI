@@ -112,36 +112,6 @@ internal sealed partial class InputDispatcher
     private bool swipeButtonPendingLeading;
     private int swipeButtonPendingIndex = -1;
 
-    // Drag-and-drop state — tracks cross-node drag from .Draggable() to .DropTarget()
-    private bool dragDropPending;       // mouse down on draggable, threshold not yet met
-    private bool dragDropActive;        // drag is in progress (threshold exceeded)
-    private Node? dragDropSourceNode;   // the node that has .Draggable()
-    private object? dragDropPayload;    // the data being dragged
-    private float dragDropStartX;       // mouse position at drag start
-    private float dragDropStartY;
-    private Node? dragDropCurrentTarget; // current drop target under pointer (or null)
-
-    /// <summary>
-    /// Current drag mouse position in absolute coordinates — used by NodePainter
-    /// to render the drag preview overlay at the pointer location.
-    /// </summary>
-    internal static Point DragDropMousePosition { get; private set; }
-
-    /// <summary>
-    /// The source node being dragged — used by NodePainter to render preview.
-    /// </summary>
-    internal static Node? DragDropSourceNode { get; private set; }
-
-    /// <summary>
-    /// The current valid drop target (or null) — used by NodePainter for feedback.
-    /// </summary>
-    internal static Node? DragDropTargetNode { get; private set; }
-
-    /// <summary>
-    /// Whether a drag-and-drop operation is currently active — used by NodePainter.
-    /// </summary>
-    internal static bool IsDragDropActive { get; private set; }
-
     /// <summary>
     /// Current mouse position in viewport coordinates — used by NodePainter
     /// for cursor proximity effects on controls.
@@ -578,6 +548,18 @@ internal sealed partial class InputDispatcher
         if (ReferenceEquals(self.dragDropCurrentTarget, oldNode))
         {
             self.dragDropCurrentTarget = newNode;
+            DragDropTargetNode = newNode;
+            DragState.UpdateDragOver(newNode);
+        }
+
+        if (ReferenceEquals(DragDropSourceNode, oldNode))
+        {
+            DragDropSourceNode = newNode;
+        }
+
+        if (self.heldListClick is { } held && ReferenceEquals(held.List, oldNode) && newNode is IListViewNode heldList)
+        {
+            self.heldListClick = (heldList, held.Index);
         }
 
         if (ReferenceEquals(self.imagePanTarget, oldNode) && newNode is Image newPanTarget)
@@ -915,71 +897,10 @@ internal sealed partial class InputDispatcher
             return;
         }
 
-        // Drag-and-drop intercept — route all events while drag is active
+        // While something is dragged, every event belongs to that.
         if (dragDropActive)
         {
-            if (evt.Type == NativeMouseEventType.MouseMove)
-            {
-                DragDropMousePosition = new Point(evt.X, evt.Y);
-
-                // Find drop target under pointer
-                var dropTarget = HitTester.FindDropTargetAt(rootNode, evt.X, evt.Y);
-
-                // Validate the target accepts this payload
-                if (dropTarget != null && dragDropPayload != null)
-                {
-                    var dragData = dropTarget.LayoutData.DragData;
-                    if (dragData?.Accepts != null && !dragData.Accepts(dragDropPayload))
-                    {
-                        dropTarget = null;
-                    }
-                }
-
-                if (!ReferenceEquals(dropTarget, dragDropCurrentTarget))
-                {
-                    dragDropCurrentTarget = dropTarget;
-                    DragDropTargetNode = dropTarget;
-                    DragState.UpdateDragOver(dropTarget);
-                }
-
-                RequestRepaint?.Invoke();
-                return;
-            }
-
-            if (evt.Type == NativeMouseEventType.MouseUp)
-            {
-                // Execute drop if over a valid target
-                if (dragDropCurrentTarget != null && dragDropPayload != null)
-                {
-                    var dragData = dragDropCurrentTarget.LayoutData.DragData;
-                    if (dragData?.OnDrop != null)
-                    {
-                        var targetBounds = Live(dragDropCurrentTarget, dragData.AbsoluteBounds);
-                        var dropPos = new DropPosition
-                        {
-                            Point = new Point(evt.X - targetBounds.X, evt.Y - targetBounds.Y),
-                            Index = 0
-                        };
-                        dragData.OnDrop(dragDropPayload, dropPos);
-                    }
-                }
-
-                // End drag
-                DragState.EndDrag();
-                dragDropActive = false;
-                dragDropPending = false;
-                dragDropSourceNode = null;
-                dragDropPayload = null;
-                dragDropCurrentTarget = null;
-                DragDropSourceNode = null;
-                DragDropTargetNode = null;
-                IsDragDropActive = false;
-                isMouseDown = false;
-                pressedNode = null;
-                RequestRepaint?.Invoke();
-                return;
-            }
-
+            HandleDragDropMouse(evt);
             return;
         }
 
@@ -1589,19 +1510,7 @@ internal sealed partial class InputDispatcher
         }
         else if (isMouseDown && dragDropPending && !dragDropActive)
         {
-            // Check if drag threshold exceeded to start drag-and-drop
-            float dx = evt.X - dragDropStartX;
-            float dy = evt.Y - dragDropStartY;
-            float dist = MathF.Sqrt(dx * dx + dy * dy);
-            if (dist >= 5f && dragDropSourceNode != null)
-            {
-                dragDropActive = true;
-                IsDragDropActive = true;
-                DragDropSourceNode = dragDropSourceNode;
-                DragDropMousePosition = new Point(evt.X, evt.Y);
-                DragState.BeginDrag(dragDropPayload);
-                RequestRepaint?.Invoke();
-            }
+            MoveHeldDrag(evt);
         }
         else if (isMouseDown && pressedNode != null)
         {
@@ -2265,6 +2174,10 @@ internal sealed partial class InputDispatcher
                 {
                     selLv.ActivateIndex(row);
                 }
+                else if (selLv is IRowDragSource { CanDragRows: true })
+                {
+                    heldListClick = (selLv, row);
+                }
                 else
                 {
                     selLv.ClickIndex(row);
@@ -2585,19 +2498,7 @@ internal sealed partial class InputDispatcher
         // Fire PointerDown
         InvokePointerGesture(hitNode, g => g.PointerDown, evt);
 
-        // Detect drag-and-drop start — check if the pressed node (or an ancestor) is draggable
-        if (evt.Button == NativeMouseButton.Left && rootNode != null)
-        {
-            var draggable = HitTester.FindDraggableAt(rootNode, evt.X, evt.Y);
-            if (draggable != null && draggable.LayoutData.DragData is { IsDraggable: true } dragData)
-            {
-                dragDropPending = true;
-                dragDropSourceNode = draggable;
-                dragDropPayload = dragData.Payload;
-                dragDropStartX = evt.X;
-                dragDropStartY = evt.Y;
-            }
-        }
+        PrepareDragDrop(hitNode, evt);
 
         // Right-click → the node's context-menu handler; ContextMenu.Show(items) opens at the pointer.
         if (evt.Button == NativeMouseButton.Right && hitNode != null)
@@ -2853,13 +2754,9 @@ internal sealed partial class InputDispatcher
         isMouseDown = false;
         pressedNode = null;
 
-        // Clear pending drag-and-drop if threshold was never reached
-        if (dragDropPending && !dragDropActive)
-        {
-            dragDropPending = false;
-            dragDropSourceNode = null;
-            dragDropPayload = null;
-        }
+        // Held, and never dragged: a click after all.
+        ReleaseHeldDrag();
+        FinishHeldListClick();
 
         // Clear pressed state on the previously pressed node
         if (previousPressed != null)
@@ -2929,9 +2826,8 @@ internal sealed partial class InputDispatcher
     {
         isMouseDown = false;
         pressedNode = null;
-        dragDropPending = false;
-        dragDropSourceNode = null;
-        dragDropPayload = null;
+        heldListClick = null;
+        ReleaseHeldDrag();
         RequestRepaint?.Invoke();
     }
 
@@ -3347,6 +3243,11 @@ internal sealed partial class InputDispatcher
         }
 
         systemKeyHandled = false;
+        if (evt.Type == NativeKeyEventType.KeyDown && CancelDragDropByKey(evt))
+        {
+            return;
+        }
+
         if (evt.Type != NativeKeyEventType.KeyDown)
         {
             current = this;
@@ -6137,12 +6038,12 @@ internal sealed partial class InputDispatcher
             return;
         }
 
-        // If clicking the same row that's already selected, consider entering edit mode
-        bool wasSelected = tdn.IsRowSelected(row);
+        // A click on the row that is selected already, and is the only one, edits the cell. One of several becomes the only one.
+        bool wasSelected = tdn.IsRowSelected(row) && (tdn.SelectedRowCount == 1 || tdn.IsEditing);
         bool ctrl = lastMouseModifiers.HasFlag(ModifierKeys.Ctrl);
         bool shift = lastMouseModifiers.HasFlag(ModifierKeys.Shift);
 
-        if (wasSelected && !ctrl && !shift && col >= 0 &&
+        if (wasSelected && !ctrl && !shift && col >= 0 && tdn.IsColumnEditable(col) &&
             tdn.EditModeValue == GridEditMode.ClickToEdit)
         {
             // If already editing this cell, don't restart
@@ -6218,6 +6119,16 @@ internal sealed partial class InputDispatcher
         RequestRepaint?.Invoke();
     }
 
+    private bool Repainted(bool isChanged)
+    {
+        if (isChanged)
+        {
+            RequestRepaint?.Invoke();
+        }
+
+        return isChanged;
+    }
+
     private bool HandleTabularDataKeyboard(ITabularDataNode tdn, NativeKeyEvent evt)
     {
         // If a filter cell is active, route keys to filter handler
@@ -6253,28 +6164,15 @@ internal sealed partial class InputDispatcher
                     if (evt.Modifiers.HasFlag(ModifierKeys.Shift))
                     {
                         // Ctrl+Shift+Z = Redo
-                        if (tdn.RedoEdit())
-                        {
-                            RequestRepaint?.Invoke();
-                        }
+                        return Repainted(tdn.RedoEdit());
                     }
-                    else
-                    {
-                        // Ctrl+Z = Undo
-                        if (tdn.UndoEdit())
-                        {
-                            RequestRepaint?.Invoke();
-                        }
-                    }
-                    return true;
+
+                    // Ctrl+Z = Undo. With nothing to undo here, the key is the app's.
+                    return Repainted(tdn.UndoEdit());
 
                 case Key.Y:
                     // Ctrl+Y = Redo
-                    if (tdn.RedoEdit())
-                    {
-                        RequestRepaint?.Invoke();
-                    }
-                    return true;
+                    return Repainted(tdn.RedoEdit());
 
                 case Key.C:
                     // Ctrl+C = Copy

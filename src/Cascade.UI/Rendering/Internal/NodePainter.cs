@@ -12260,7 +12260,9 @@ internal sealed partial class NodePainter
         // While virtualizing, register the viewport so PaintRecursive culls the
         // off-screen buffer rows entirely — otherwise their icon blits get rasterized
         // just outside the clip and leave stale-pixel "ghosts" at the boundary.
-        using (ctx.PushRoundedClip(bounds, 4f))
+        // Only a card has round corners to keep to: a second round clip over tiles with their own is
+        // worked out for every pixel of every picture.
+        using (lvn.IsPlain ? ctx.PushClip(bounds) : ctx.PushRoundedClip(bounds, 4f))
         {
             if (lvn.ViewportHeight > 0f)
             {
@@ -18046,9 +18048,19 @@ internal sealed partial class NodePainter
                         radius: 6f);
                     break;
 
+                case DragFeedbackKind.InsertionLine:
+                    PaintInsertionLine();
+                    break;
+
                 case DragFeedbackKind.None:
                     break;
             }
+        }
+
+        if (InputDispatcher.DragDropPreview is { } atPointer)
+        {
+            PaintBesidePointer(atPointer, mousePos);
+            return;
         }
 
         // Paint drag preview — lifted from surface with shadow and slight rotation
@@ -18128,6 +18140,40 @@ internal sealed partial class NodePainter
             scaleScope.Dispose();
             rotScope.Dispose();
         }
+    }
+
+    private void PaintInsertionLine()
+    {
+        if (InputDispatcher.DragDropInsertion is not { } line)
+        {
+            return;
+        }
+
+        const float Thickness = 2f;
+        const float Knob = 6f;
+        var bar = new Rect(line.From.X, line.From.Y - (Thickness / 2f), line.To.X - line.From.X, Thickness);
+        ctx.DrawRect(bar, theme.Colors.Primary, radius: Thickness / 2f);
+        ctx.DrawRect(new Rect(line.From.X, line.From.Y - (Knob / 2f), Knob, Knob), theme.Colors.Primary, radius: Knob / 2f);
+    }
+
+    /// <summary>What is dragged, below and right of the pointer, so that it never covers where it would land.</summary>
+    private void PaintBesidePointer(Node preview, Point pointer)
+    {
+        const float Distance = 14f;
+        dragPreviewLayout ??= new LayoutEngine();
+        dragPreviewLayout.Layout(preview, LayoutConstraints.Loose(new Size(400f, 600f)));
+
+        float savedX = absoluteX;
+        float savedY = absoluteY;
+        absoluteX = pointer.X + Distance;
+        absoluteY = pointer.Y + Distance;
+        using (ctx.PushTranslate(absoluteX, absoluteY))
+        {
+            PaintRecursive(preview);
+        }
+
+        absoluteX = savedX;
+        absoluteY = savedY;
     }
 
     // ── Navigation Transition ─────────────────────────────────────────

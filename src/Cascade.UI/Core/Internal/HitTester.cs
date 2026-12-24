@@ -821,28 +821,25 @@ internal static class HitTester
         return null;
     }
 
-    /// <summary>
-    /// Finds the deepest drop target at the given point. Walks the tree looking
-    /// for nodes with <c>DragData.IsDropTarget == true</c>.
-    /// </summary>
-    internal static Node? FindDropTargetAt(Node root, float x, float y)
+    /// <summary>The innermost drop target at the point that accepts the data. One that doesn't leaves it to those around it.</summary>
+    internal static Node? FindDropTargetAt(Node root, float x, float y, object data)
     {
         if (root.IsLayoutEmpty || !root.LayoutData.IsVisible)
         {
             return null;
         }
 
-        return FindDropTargetCore(root, x, y);
+        return FindDropTargetCore(root, x, y, data);
     }
 
-    private static Node? FindDropTargetCore(Node node, float x, float y)
+    private static Node? FindDropTargetCore(Node node, float x, float y, object data)
     {
         // Component nodes: traverse into the rendered tree transparently
         if (node is Component comp && comp.RenderedTree is { } rendered)
         {
             if (!rendered.IsLayoutEmpty && rendered.LayoutData.IsVisible)
             {
-                return FindDropTargetCore(rendered, x, y);
+                return FindDropTargetCore(rendered, x, y, data);
             }
 
             return null;
@@ -869,7 +866,7 @@ internal static class HitTester
                     continue;
                 }
 
-                var found = FindDropTargetCore(child, localX, localY);
+                var found = FindDropTargetCore(child, localX, localY, data);
                 if (found != null)
                 {
                     return found;
@@ -883,7 +880,7 @@ internal static class HitTester
             var content = sv.Content;
             if (content != null && !content.IsLayoutEmpty && content.LayoutData.IsVisible)
             {
-                var found = FindDropTargetCore(content, localX + sv.OffsetX, localY + sv.OffsetY);
+                var found = FindDropTargetCore(content, localX + sv.OffsetX, localY + sv.OffsetY, data);
                 if (found != null)
                 {
                     return found;
@@ -894,13 +891,13 @@ internal static class HitTester
         // SplitView — check both panes
         if (node is SplitView splitView)
         {
-            var found = FindDropTargetCore(splitView.Second, localX, localY);
+            var found = FindDropTargetCore(splitView.Second, localX, localY, data);
             if (found != null)
             {
                 return found;
             }
 
-            found = FindDropTargetCore(splitView.First, localX, localY);
+            found = FindDropTargetCore(splitView.First, localX, localY, data);
             if (found != null)
             {
                 return found;
@@ -910,14 +907,14 @@ internal static class HitTester
         var singleChild = GetSingleChild(node);
         if (singleChild != null && !singleChild.IsLayoutEmpty && singleChild.LayoutData.IsVisible)
         {
-            var found = FindDropTargetCore(singleChild, localX, localY);
+            var found = FindDropTargetCore(singleChild, localX, localY, data);
             if (found != null)
             {
                 return found;
             }
         }
 
-        if (node.LayoutData.DragData?.IsDropTarget == true)
+        if (node.LayoutData.DragData is { IsDropTarget: true } target && target.Accepts?.Invoke(data) != false)
         {
             return node;
         }

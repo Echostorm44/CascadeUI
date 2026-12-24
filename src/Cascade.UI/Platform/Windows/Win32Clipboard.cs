@@ -364,26 +364,33 @@ internal static unsafe class Win32Clipboard
         PutBytes(Win32.CF_UNICODETEXT, bytes);
     }
 
-    // Allocates a movable global block with the data and hands it to the clipboard (which then owns it).
-    private static bool PutBytes(uint format, ReadOnlySpan<byte> data)
+    /// <summary>A movable global block holding the data, for whoever takes it to free. 0 when there is no memory.</summary>
+    internal static nint ToGlobalMemory(ReadOnlySpan<byte> data)
     {
-        if (format == 0)
-        {
-            return false;
-        }
         nint hGlobal = Win32.GlobalAlloc(Win32.GMEM_MOVEABLE, (nuint)Math.Max(1, data.Length));
         if (hGlobal == 0)
         {
-            return false;
+            return 0;
         }
         nint p = Win32.GlobalLock(hGlobal);
         if (p == 0)
         {
             Win32.GlobalFree(hGlobal);
-            return false;
+            return 0;
         }
         data.CopyTo(new Span<byte>((void*)p, data.Length));
         Win32.GlobalUnlock(hGlobal);
+        return hGlobal;
+    }
+
+    // Puts the data in a global block and hands it to the clipboard (which then owns it).
+    private static bool PutBytes(uint format, ReadOnlySpan<byte> data)
+    {
+        nint hGlobal = format == 0 ? 0 : ToGlobalMemory(data);
+        if (hGlobal == 0)
+        {
+            return false;
+        }
         if (Win32.SetClipboardData(format, hGlobal) == 0)
         {
             Win32.GlobalFree(hGlobal);
@@ -392,7 +399,10 @@ internal static unsafe class Win32Clipboard
         return true;
     }
 
-    private static void PutFiles(IReadOnlyList<string> filePaths)
+    private static void PutFiles(IReadOnlyList<string> filePaths) => PutBytes(Win32.CF_HDROP, FileListBlock(filePaths));
+
+    /// <summary>The paths as other programs read them (CF_HDROP).</summary>
+    internal static byte[] FileListBlock(IReadOnlyList<string> filePaths)
     {
         // DROPFILES header, then each path null-terminated, then a final null.
         int headerSize = Marshal.SizeOf<Win32.DROPFILES>();
@@ -412,7 +422,7 @@ internal static unsafe class Win32Clipboard
                 cursor += path.Length + 1;
             }
         }
-        PutBytes(Win32.CF_HDROP, block);
+        return block;
     }
 
     // CF_DIBV5 with an alpha mask (bottom-up BGRA, sRGB) plus "PNG": apps that ignore DIB alpha

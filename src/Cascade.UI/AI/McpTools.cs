@@ -2951,7 +2951,7 @@ internal static class McpTools
     private static string HandleCascadeAccessibilityTree(JsonObject parameters)
     {
         int depth = GetInt(parameters, "depth", 5);
-        depth = Math.Clamp(depth, 1, 10);
+        depth = Math.Clamp(depth, 1, 100);
 
 #if CASCADE_DEVTOOLS
         var tree = DevTools.NodeTreeWalker.GetAccessibilityTree();
@@ -3248,8 +3248,17 @@ internal static class McpTools
         List<(string severity, string rule, string nodeId, string description, string fix)> violations)
     {
         // Check for missing labels on interactive elements
-        if (node.Role is AccessibleRole.Button or AccessibleRole.TextBox or AccessibleRole.Checkbox &&
-            string.IsNullOrEmpty(node.Label))
+        bool isUnnamed = string.IsNullOrEmpty(node.Label);
+        if (isUnnamed && node.Role is AccessibleRole.Slider or AccessibleRole.Switch or AccessibleRole.ComboBox or AccessibleRole.Radio or AccessibleRole.Link
+            or AccessibleRole.RadioGroup or AccessibleRole.TabList or AccessibleRole.Tab or AccessibleRole.Table or AccessibleRole.Tree or AccessibleRole.List)
+        {
+            // What it is of can be guessed from what is around it, but not by somebody who hears one thing at a time.
+            violations.Add(("warning", "control-label", node.NodeId,
+                $"{node.Role} has no accessible label",
+                $"Add .AccessibleLabel() to this {node.Role}."));
+        }
+
+        if (isUnnamed && node.Role is AccessibleRole.Button or AccessibleRole.TextBox or AccessibleRole.Checkbox)
         {
             violations.Add(("error", "interactive-label", node.NodeId,
                 $"{node.Role} has no accessible label",

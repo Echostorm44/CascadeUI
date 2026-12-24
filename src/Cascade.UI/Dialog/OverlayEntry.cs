@@ -132,6 +132,9 @@ internal sealed class OverlayEntry
     /// <summary>Whether that focus was keyboard focus (so the ring shows again on return).</summary>
     internal bool PreviousFocusWasKeyboard { get; set; }
 
+    /// <summary>Where the focus was last in this overlay, from its panel's corner, for when what had it goes away.</summary>
+    internal Point? LastFocusAt { get; set; }
+
     /// <summary>The panel, window-logical, at its resting position (before any animation transform).</summary>
     internal Rect PanelBounds { get; set; }
 

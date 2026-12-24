@@ -6,7 +6,7 @@ using TUnit.Assertions.Extensions;
 
 namespace Cascade.UI.Tests;
 
-[NotInParallel("Toast")]
+[NotInParallel]
 public sealed class ToastTests
 {
     private static void ResetToasts()

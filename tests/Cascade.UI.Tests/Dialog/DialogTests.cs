@@ -88,6 +88,25 @@ public sealed class DialogTests
         }
     }
 
+    /// <summary>A list whose rows can be removed, under a field that is the first stop.</summary>
+    private sealed class ListDialog : Component
+    {
+        private readonly List<string> rows = ["One", "Two", "Three"];
+        private string name = "";
+
+        protected override Node Render()
+        {
+            var children = new List<Node> { new TextInput(Bind(name, value => { name = value; Invalidate(); })) };
+            foreach (string row in rows)
+            {
+                children.Add(new Button($"Remove {row}", () => { rows.Remove(row); Invalidate(); }).Key(row));
+            }
+
+            children.Add(new Button("Done", () => { DialogContext.Close(); }));
+            return new Column(spacing: 8, children: [.. children]).Padding(16);
+        }
+    }
+
     private sealed class LockedDialog : Component
     {
         protected override Node Render()
@@ -357,6 +376,33 @@ public sealed class DialogTests
         Key(orch, Cascade.UI.Key.Escape);
         await Within(task);
         await Assert.That(FocusManager.FocusedElement).IsSameReferenceAs(main);
+    }
+
+    /// <summary>Removing rows one after another with the keyboard: the focus stays at its place, and doesn't jump to the first field.</summary>
+    [Test]
+    public async Task Focus_WhenItsControlGoes_IsAtTheNearestOne()
+    {
+        using var orch = Mount<Page>();
+        var task = Dialog.ShowAsync<ListDialog>();
+        orch.Tick();
+        await Assert.That(FocusManager.FocusedElement).IsTypeOf<TextInput>();
+
+        FocusManager.RequestFocus(FindButton(Top(orch).Tree!, "Remove Two"));
+        orch.Tick();
+
+        Key(orch, Cascade.UI.Key.Space);
+        orch.Tick();
+        orch.Tick();
+        await Assert.That(TryFind<Button>(Top(orch).Tree!, b => b.Label.Resolve() == "Remove Two")).IsNull();
+        await Assert.That((FocusManager.FocusedElement as Button)?.Label.Resolve()).IsEqualTo("Remove Three");
+
+        Key(orch, Cascade.UI.Key.Space);
+        orch.Tick();
+        orch.Tick();
+        await Assert.That((FocusManager.FocusedElement as Button)?.Label.Resolve()).IsEqualTo("Done");
+
+        Key(orch, Cascade.UI.Key.Escape);
+        await Within(task);
     }
 
     [Test]

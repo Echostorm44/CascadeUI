@@ -4012,6 +4012,14 @@ internal sealed partial class InputDispatcher
     /// </summary>
     private static void CollectTabStops(Node node, List<Node> result) => CollectTabStops(node, result, null);
 
+    /// <summary>The tab stops in <paramref name="root"/>, in order.</summary>
+    internal static List<Node> TabStopsIn(Node root)
+    {
+        var stops = new List<Node>();
+        CollectTabStops(root, stops);
+        return stops;
+    }
+
     // A radio group is one tab stop: its selected option (or its first); the arrows move within it.
     private static void CollectTabStops(Node node, List<Node> result, HashSet<Node>? notStops)
     {

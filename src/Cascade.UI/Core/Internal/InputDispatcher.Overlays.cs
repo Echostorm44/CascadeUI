@@ -42,8 +42,7 @@ internal sealed partial class InputDispatcher
     /// <summary>The first keyboard tab stop under <paramref name="root"/> in document order, or null.</summary>
     internal static Node? FirstTabStop(Node root)
     {
-        var stops = new List<Node>();
-        CollectTabStops(root, stops);
+        var stops = TabStopsIn(root);
         return stops.Count > 0 ? stops[0] : null;
     }
 

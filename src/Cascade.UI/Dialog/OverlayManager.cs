@@ -368,10 +368,55 @@ internal sealed class OverlayManager
             return;
         }
 
-        if (FocusManager.FocusedElement is { } current && !IsInEntriesFrom(modal, current))
+        if (FocusManager.FocusedElement is not { } current)
+        {
+            return;
+        }
+
+        if (!IsInEntriesFrom(modal, current))
         {
             MoveFocusInto(entries[modal]);
         }
+        else if (entries[modal].Tree is { } shown && HitTester.TryGetAbsoluteBounds(shown, current, out var at))
+        {
+            entries[modal].LastFocusAt = new Point(at.X + (at.Width / 2f) - entries[modal].PanelBounds.X, at.Y + (at.Height / 2f) - entries[modal].PanelBounds.Y);
+        }
+    }
+
+    /// <summary>
+    /// The tab stop nearest to where the focus was before its control went away: a list's row that was removed gives
+    /// way to the next one, and a button that turned into another to that one. Without that the first stop.
+    /// </summary>
+    private static Node? NextStop(OverlayEntry entry, Node tree)
+    {
+        if (entry.LastFocusAt is not { } last)
+        {
+            return InputDispatcher.FirstTabStop(tree);
+        }
+
+        Node? nearest = null;
+        float least = float.MaxValue;
+        foreach (var stop in InputDispatcher.TabStopsIn(tree))
+        {
+            if (!HitTester.TryGetAbsoluteBounds(tree, stop, out var bounds))
+            {
+                continue;
+            }
+
+            float x = last.X + entry.PanelBounds.X;
+            float y = last.Y + entry.PanelBounds.Y;
+            // To its edge, not its middle: a wide field beside the place is nearer than a small button further off.
+            float across = x - Math.Clamp(x, bounds.X, bounds.Right);
+            float down = y - Math.Clamp(y, bounds.Y, bounds.Bottom);
+            float distance = (across * across) + (down * down);
+            if (distance < least)
+            {
+                least = distance;
+                nearest = stop;
+            }
+        }
+
+        return nearest;
     }
 
     /// <summary>Whether <paramref name="node"/> is in <paramref name="entry"/>'s tree.</summary>
@@ -740,7 +785,7 @@ internal sealed class OverlayManager
             return;
         }
 
-        var stop = InputDispatcher.FirstTabStop(tree);
+        var stop = NextStop(entry, tree);
         if (stop is not null)
         {
             bool keyboard = input.LastInputWasKeyboard;

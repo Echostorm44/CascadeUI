@@ -6996,6 +6996,34 @@ internal sealed partial class InputDispatcher
 
     // ── SegmentedControl helpers ─────────────────────────────────────
 
+    /// <summary>Chooses a part of a segmented control or toggle group for assistive technology.</summary>
+    internal void AutomationSelectSegment(Node control, int index, bool takesFocus)
+    {
+        current = this;
+        if (SegmentStrip.Of(control) is not { IsDisabled: false } strip)
+        {
+            return;
+        }
+
+        if (takesFocus && !ReferenceEquals(FocusManager.FocusedElement, control))
+        {
+            FocusManager.RequestFocus(control);
+            FocusManager.LastFocusWasKeyboard = true;
+        }
+
+        if (strip.Selected != index)
+        {
+            strip.Select(index);
+        }
+
+        if (rootNode is not null)
+        {
+            MarkScrollViewLayersDirty(rootNode, control);
+        }
+
+        RequestRepaint?.Invoke();
+    }
+
     private void HandleSegmentedControlClick(ISegmentedControl sc)
     {
         var bounds = Live(sc, sc.AbsoluteBounds);

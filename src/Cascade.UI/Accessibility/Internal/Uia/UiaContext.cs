@@ -184,6 +184,12 @@ internal sealed class UiaContext
             return element.Tab(tab);
         }
 
+        // Of a segmented control or toggle group the part that is chosen, as the arrow keys choose.
+        if (SegmentStrip.Of(focused) is { Selected: >= 0 } strip)
+        {
+            return element.Segment(strip.Selected);
+        }
+
         // A focused table: its current cell (a grid) or its selected row.
         if (focused is ITabularDataNode && element.FocusedTablePart() is { } part)
         {

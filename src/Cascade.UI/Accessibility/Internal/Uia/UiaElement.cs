@@ -35,6 +35,9 @@ internal enum UiaElementKind : byte
 
     /// <summary>A top-level menu of a <see cref="MenuBar"/>, by index.</summary>
     MenuBarItem,
+
+    /// <summary>A part of a segmented control or toggle group, by index.</summary>
+    Segment,
 }
 
 /// <summary>
@@ -98,7 +101,7 @@ internal sealed partial class UiaElement : UiaFragment,
     internal UiaElementKind Kind => kind;
 
     /// <summary>The node this element speaks for (the list, for a row; the tab bar, for a tab; the table, for a table part; the bar, for a top-level menu).</summary>
-    internal Node? Node => kind is UiaElementKind.Row or UiaElementKind.Tab or UiaElementKind.MenuBarItem || IsTablePart ? list!.node : node;
+    internal Node? Node => kind is UiaElementKind.Row or UiaElementKind.Tab or UiaElementKind.MenuBarItem or UiaElementKind.Segment || IsTablePart ? list!.node : node;
 
     /// <summary>Row index for a row element.</summary>
     internal int RowIndex => index;
@@ -145,6 +148,11 @@ internal sealed partial class UiaElement : UiaFragment,
         if (kind == UiaElementKind.MenuBarItem)
         {
             return ResolveMenuBarItem(tree);
+        }
+
+        if (kind == UiaElementKind.Segment)
+        {
+            return ResolveSegment(tree);
         }
 
         switch (kind)
@@ -225,6 +233,17 @@ internal sealed partial class UiaElement : UiaFragment,
             return NavigateMenuBarItem(direction);
         }
 
+        if (kind == UiaElementKind.Segment)
+        {
+            return NavigateSegment(direction);
+        }
+
+        if (SegmentStrip.Of(node) is { } strip
+            && direction is UiaIds.NavigateDirection_FirstChild or UiaIds.NavigateDirection_LastChild)
+        {
+            return strip.Count == 0 ? null : Segment(direction == UiaIds.NavigateDirection_FirstChild ? 0 : strip.Count - 1);
+        }
+
         if (node is MenuBar barNode
             && direction is UiaIds.NavigateDirection_FirstChild or UiaIds.NavigateDirection_LastChild)
         {
@@ -296,6 +315,11 @@ internal sealed partial class UiaElement : UiaFragment,
             return MenuBarItemBounds();
         }
 
+        if (kind == UiaElementKind.Segment)
+        {
+            return Strip.Bounds(index, tree[self].Bounds);
+        }
+
         if (kind != UiaElementKind.Row)
         {
             return tree[self].Bounds;
@@ -340,6 +364,12 @@ internal sealed partial class UiaElement : UiaFragment,
             return label.Width > 0 && label.Height > 0 ? label : default;
         }
 
+        if (kind == UiaElementKind.Segment)
+        {
+            var segment = tree[self].Visible.Intersect(Strip.Bounds(index, tree[self].Bounds));
+            return segment.Width > 0 && segment.Height > 0 ? segment : default;
+        }
+
         if (kind != UiaElementKind.Row)
         {
             return tree[self].Visible;
@@ -365,6 +395,7 @@ internal sealed partial class UiaElement : UiaFragment,
             UiaElementKind.TableRow => AccessibleRole.Row,
             UiaElementKind.TableCell => AccessibleRole.Cell,
             UiaElementKind.MenuBarItem => AccessibleRole.MenuItem,
+            UiaElementKind.Segment => AccessibleRole.Radio,
             _ => tree[self].Role,
         };
     }
@@ -379,6 +410,7 @@ internal sealed partial class UiaElement : UiaFragment,
             UiaElementKind.Menu => UiaIds.MenuControl,
             UiaElementKind.MenuItem => tree[self].Role == AccessibleRole.Heading ? UiaIds.TextControl : UiaIds.MenuItemControl,
             UiaElementKind.MenuBarItem => UiaIds.MenuItemControl,
+            UiaElementKind.Segment => UiaIds.RadioButtonControl,
             UiaElementKind.TableHeaderRow or UiaElementKind.TableHeader or UiaElementKind.TableRow or UiaElementKind.TableCell => TablePartControlType(),
             _ => UiaProvider.MapRoleToUiaControlType(tree[self].Role),
         };
@@ -415,6 +447,9 @@ internal sealed partial class UiaElement : UiaFragment,
             case UiaElementKind.MenuBarItem:
                 return ((MenuBar)list!.node!).Menus[index].DisplayLabel;
 
+            case UiaElementKind.Segment:
+                return Strip.Name(index);
+
             default:
                 ref readonly var entry = ref tree[self];
                 return AccessibilityTreeBuilder.ResolveName(node!) ?? entry.Overlay?.Title ?? entry.Overlay?.AccessibleLabel;
@@ -448,6 +483,7 @@ internal sealed partial class UiaElement : UiaFragment,
             UiaElementKind.Menu => true,
             UiaElementKind.MenuItem => !menuLevel!.Items[menuItem].Disabled,
             UiaElementKind.MenuBarItem => true,
+            UiaElementKind.Segment => !Strip.IsDisabled,
             _ => !AccessibilityTreeBuilder.IsDisabled(node!),
         };
     }
@@ -475,6 +511,7 @@ internal sealed partial class UiaElement : UiaFragment,
                 return MenuOverlay.IsActionable(menuLevel!.Items[menuItem]);
             case UiaElementKind.Tab:
             case UiaElementKind.MenuBarItem:
+            case UiaElementKind.Segment:
                 return true;
         }
 
@@ -576,6 +613,9 @@ internal sealed partial class UiaElement : UiaFragment,
 
             case UiaElementKind.MenuBarItem:
                 return patternId == UiaIds.ExpandCollapsePattern;
+
+            case UiaElementKind.Segment:
+                return patternId == UiaIds.SelectionItemPattern;
         }
 
         var target = node!;
@@ -586,7 +626,7 @@ internal sealed partial class UiaElement : UiaFragment,
             UiaIds.TogglePattern => target is Checkbox or Cascade.UI.Toggle,
             UiaIds.ValuePattern => target is TextInput or TextArea or PasswordInput or ISelectNode or IComboboxNode or INumberInput,
             UiaIds.RangeValuePattern => target is Slider || target is ProgressBar { Mode: ProgressMode.Determinate },
-            UiaIds.SelectionPattern => target is IListViewNode { SectionCount: 0, IsSelectable: true } or TabBar or ITabularDataNode,
+            UiaIds.SelectionPattern => target is IListViewNode { SectionCount: 0, IsSelectable: true } or TabBar or ITabularDataNode or ISegmentedControl or IToggleGroup,
             UiaIds.GridPattern or UiaIds.TablePattern => target is ITabularDataNode,
             UiaIds.SelectionItemPattern => target is IRadioButton,
             UiaIds.ExpandCollapsePattern => target is ISelectNode or IComboboxNode or IMultiSelectNode or Expander,
@@ -685,6 +725,7 @@ internal sealed partial class UiaElement : UiaFragment,
             UiaElementKind.TableRow => "TableRow",
             UiaElementKind.TableCell => "TableCell",
             UiaElementKind.MenuBarItem => "MenuBarItem",
+            UiaElementKind.Segment => "Segment",
             _ => node!.GetType().Name,
         };
         int tick = name.IndexOf('`', StringComparison.Ordinal);
@@ -706,6 +747,11 @@ internal sealed partial class UiaElement : UiaFragment,
         if (kind == UiaElementKind.Tab)
         {
             return (index + 1, TabBarNode.AccessibleTabCount);
+        }
+
+        if (kind == UiaElementKind.Segment)
+        {
+            return (index + 1, Strip.Count);
         }
 
         if (kind != UiaElementKind.MenuItem)
@@ -935,6 +981,7 @@ internal sealed partial class UiaElement : UiaFragment,
         {
             UiaElementKind.Row => IsListRowSelected(),
             UiaElementKind.Tab => TabBarNode.Tabs[index].Index == TabBarNode.Selected,
+            UiaElementKind.Segment => Strip.Selected == index,
             _ => node is IRadioButton { IsSelected: true },
         };
     }
@@ -968,6 +1015,12 @@ internal sealed partial class UiaElement : UiaFragment,
             return;
         }
 
+        if (kind == UiaElementKind.Segment)
+        {
+            SelectSegment(takesFocus: false);
+            return;
+        }
+
         if (kind == UiaElementKind.MenuItem)
         {
             Input.AutomationActivateMenuItem(MenuLevelIndex(), menuItem);
@@ -995,7 +1048,7 @@ internal sealed partial class UiaElement : UiaFragment,
 
     internal UiaFragment? SelectionContainer()
     {
-        if (kind is UiaElementKind.Row or UiaElementKind.Tab || IsTablePart)
+        if (kind is UiaElementKind.Row or UiaElementKind.Tab or UiaElementKind.Segment || IsTablePart)
         {
             return list;
         }
@@ -1017,6 +1070,15 @@ internal sealed partial class UiaElement : UiaFragment,
             if (selected >= 0)
             {
                 result.Add(Tab(selected));
+            }
+            return result;
+        }
+
+        if (SegmentStrip.Of(node) is { } strip)
+        {
+            if (strip.Selected >= 0)
+            {
+                result.Add(Segment(strip.Selected));
             }
             return result;
         }
@@ -1063,6 +1125,10 @@ internal sealed partial class UiaElement : UiaFragment,
 
             case UiaElementKind.Tab:
                 Input.AutomationFocusTab(TabBarNode, index);
+                return;
+
+            case UiaElementKind.Segment:
+                SelectSegment(takesFocus: true);
                 return;
 
             case UiaElementKind.MenuItem:
@@ -1379,7 +1445,7 @@ internal sealed partial class UiaElement : UiaFragment,
         {
             ResolveOrThrow(out _);
             // A tab bar always has its selected tab; a list may have none.
-            result = node is TabBar;
+            result = node is TabBar or ISegmentedControl or IToggleGroup;
             return UiaIds.S_OK;
         });
         value = result ? 1 : 0;

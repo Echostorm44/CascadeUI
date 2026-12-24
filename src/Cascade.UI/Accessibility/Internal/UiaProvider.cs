@@ -230,7 +230,7 @@ internal sealed class UiaProvider : IPlatformAccessibilityBridge
         {
             IListViewNode { SectionCount: 0 } list => list.SelectedIndex,
             TabBar bar => TabStripLayout.KeyboardPosition(bar),
-            _ => -1,
+            _ => SegmentStrip.Of(focused)?.Selected ?? -1,
         };
         return new FocusKey(focused, row, null, -1);
     }

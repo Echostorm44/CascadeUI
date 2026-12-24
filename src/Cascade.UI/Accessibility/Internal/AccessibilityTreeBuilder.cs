@@ -288,6 +288,27 @@ internal static class AccessibilityTreeBuilder
             };
         }
 
+        if (node is Node control && SegmentStrip.Of(control) is { } strip)
+        {
+            bool isFocused = ReferenceEquals(FocusManager.FocusedElement, control);
+            children.Clear();
+            for (int at = 0; at < strip.Count; at++)
+            {
+                children.Add(new AccessibleNodeInfo
+                {
+                    NodeId = $"{metadata.NodeId}/segment-{at}",
+                    Role = AccessibleRole.Radio,
+                    Label = strip.Name(at),
+                    Focusable = !strip.IsDisabled,
+                    Focused = isFocused && strip.Selected == at,
+                    Disabled = strip.IsDisabled,
+                    States = new Dictionary<string, string> { ["checked"] = strip.Selected == at ? "true" : "false" },
+                    Bounds = strip.Bounds(at, metadata.Bounds),
+                    Depth = depth + 1,
+                });
+            }
+        }
+
         return new AccessibleNodeInfo
         {
             NodeId = metadata.NodeId,
@@ -503,7 +524,7 @@ internal static class AccessibilityTreeBuilder
             TextInput or TextArea or PasswordInput or INumberInput => AccessibleRole.TextBox,
             Slider or RangeSlider => AccessibleRole.Slider,
             IRadioButton => AccessibleRole.Radio,
-            IRadioGroup => AccessibleRole.RadioGroup,
+            IRadioGroup or ISegmentedControl or IToggleGroup => AccessibleRole.RadioGroup,
             ISelectNode or IComboboxNode or IMultiSelectNode => AccessibleRole.ComboBox,
             ProgressBar or ProgressRing => AccessibleRole.ProgressBar,
             IListViewNode => AccessibleRole.List,
@@ -559,6 +580,7 @@ internal static class AccessibilityTreeBuilder
             ISelectNode select => Text(select.Label) ?? Text(select.Placeholder),
             IComboboxNode combo => Text(combo.Label) ?? Text(combo.Placeholder),
             IMultiSelectNode multi => Text(multi.Label) ?? Text(multi.Placeholder),
+            IToggleGroup group => group.GroupLabel,
             Expander expander => Text(expander.HeaderText) ?? TextOf(expander.HeaderNode),
             _ => null,
         };
@@ -653,6 +675,7 @@ internal static class AccessibilityTreeBuilder
             IComboboxNode combo => combo.IsNodeDisabled,
             IMultiSelectNode multi => multi.IsNodeDisabled,
             INumberInput number => number.IsDisabled,
+            ISegmentedControl or IToggleGroup => SegmentStrip.Of(node)!.Value.IsDisabled,
             _ => false,
         };
     }

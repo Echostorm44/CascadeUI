@@ -101,6 +101,11 @@ internal sealed partial class UiaRootElement : UiaFragment, IRawElementProviderS
             return element;
         }
 
+        if (element is UiaElement control && SegmentStrip.Of(tree[index].Node) is { } strip)
+        {
+            return control.SegmentAt(strip, point, tree[index].Bounds) ?? element;
+        }
+
         if (element is UiaElement table && tree[index].Node is ITabularDataNode && table.TablePartAt(point, tree[index].Bounds) is { } part)
         {
             return part;

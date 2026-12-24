@@ -379,7 +379,7 @@ internal sealed class AccessibleTree
             return list.SectionCount == 0;
         }
 
-        return role is AccessibleRole.Button
+        return node is ISegmentedControl or IToggleGroup || role is AccessibleRole.Button
             or AccessibleRole.Checkbox
             or AccessibleRole.Link
             or AccessibleRole.Text

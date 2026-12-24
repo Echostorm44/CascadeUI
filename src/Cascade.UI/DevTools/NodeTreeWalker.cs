@@ -1864,6 +1864,11 @@ internal static class NodeTreeWalker
             return BuildTabBarAccessibilityNode(tabBar, info.id, info.role ?? AccessibleRole.TabList, info.accessibleLabel);
         }
 
+        if (node is Node control && SegmentStrip.Of(control) is { } strip)
+        {
+            return BuildSegmentsAccessibilityNode(control, strip, info.id, info.accessibleLabel);
+        }
+
         // An open dialog, sheet or popover: say whether it is modal, and give its window bounds
         // (the panel is laid out in window coordinates, unlike nodes in the page).
         if (node is Node panel && inputDispatcher?.Overlays?.FindByTree(panel) is { } overlay)
@@ -1895,6 +1900,39 @@ internal static class NodeTreeWalker
             Role = info.role ?? AccessibleRole.None,
             Label = info.accessibleLabel,
             Children = children,
+        };
+    }
+
+    /// <summary>The painted parts of a segmented control or toggle group: a radio button each.</summary>
+    private static AccessibleNode BuildSegmentsAccessibilityNode(Node control, SegmentStrip strip, string controlId, string? label)
+    {
+        Rect bounds = default;
+        inputDispatcher?.TryGetAbsoluteBounds(control, out bounds);
+        bool isFocused = ReferenceEquals(FocusManager.FocusedElement, control);
+        var children = new List<AccessibleNode>(strip.Count);
+        for (int at = 0; at < strip.Count; at++)
+        {
+            children.Add(new AccessibleNode
+            {
+                NodeId = $"{controlId}/segment-{at}",
+                Role = AccessibleRole.Radio,
+                Label = strip.Name(at),
+                Focusable = !strip.IsDisabled,
+                Focused = isFocused && strip.Selected == at,
+                Disabled = strip.IsDisabled,
+                StateProperties = new Dictionary<string, string> { ["checked"] = strip.Selected == at ? "true" : "false" },
+                Bounds = strip.Bounds(at, bounds),
+            });
+        }
+
+        return new AccessibleNode
+        {
+            NodeId = controlId,
+            Role = AccessibilityTreeBuilder.ResolveRole(control),
+            Label = label,
+            Disabled = strip.IsDisabled,
+            Children = children,
+            Bounds = bounds,
         };
     }
 

@@ -88,6 +88,8 @@ public sealed class ToggleGroup<T> : Node, IToggleGroup, IValidatable where T : 
 
     Rect IToggleGroup.AbsoluteBounds { get; set; }
 
+    string? IToggleGroup.GroupLabel => Label.Value is { Length: > 0 } ? Label.Resolve() : null;
+
     bool IToggleGroup.IsVertical => OrientationValue == Orientation.Vertical;
 
     Node IToggleGroup.GetOptionNode(int index) => Options[index].NodeLabel;
@@ -234,6 +236,9 @@ public interface IToggleGroup
 
     /// <summary>Whether the options are stacked in a column rather than laid in a row.</summary>
     bool IsVertical => false;
+
+    /// <summary>What the options are of, or null.</summary>
+    string? GroupLabel => null;
 
     /// <summary>An option's rich label (an icon, say), or <see cref="Node.Empty"/> for a text label.</summary>
     Node GetOptionNode(int index) => Node.Empty;

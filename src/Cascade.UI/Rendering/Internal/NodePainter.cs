@@ -6764,22 +6764,25 @@ internal sealed partial class NodePainter
             : 0f;
         float trackLength = vertical ? trackBounds.Height : trackBounds.Width;
         float fillLength = trackLength * fraction;
+        float restLength = trackLength * slider.RestFraction;
+        float fillFrom = Math.Min(restLength, fillLength);
+        float fillTo = Math.Max(restLength, fillLength);
 
-        // The filled part runs from the minimum end: the left, or the bottom of a vertical slider.
+        // Measured from the minimum end: the left, or the bottom of a vertical slider.
         Rect FillRect(float from, float length) => vertical
             ? new Rect(trackBounds.X, trackBounds.Bottom - from - length, trackBounds.Width, length)
             : new Rect(trackBounds.X + from, trackBounds.Y, length, trackBounds.Height);
 
-        if (fillLength > 0)
+        if (fillTo > fillFrom)
         {
-            PaintBrush(t.TrackFill, FillRect(0f, fillLength), t.TrackRadius);
+            PaintBrush(t.TrackFill, FillRect(fillFrom, fillTo - fillFrom), t.TrackRadius);
 
             // Track fill glow near thumb — intensifies fill color near the thumb position
             if (!disabled && !reducedMotion && hoverT > 0.01f)
             {
                 float glowLength = 40f;
-                float glowFrom = Math.Max(0f, fillLength - glowLength / 2f);
-                float clipped = Math.Min(glowLength, fillLength - glowFrom);
+                float glowFrom = Math.Max(fillFrom, fillLength - glowLength / 2f);
+                float clipped = Math.Min(glowLength, fillTo - glowFrom);
                 if (clipped > 0)
                 {
                     ctx.DrawRect(FillRect(glowFrom, clipped), theme.Colors.Primary.Opacity(0.15f * hoverT),
@@ -6797,7 +6800,7 @@ internal sealed partial class NodePainter
             foreach (float tick in Slider.TickFractions(slider.Min, slider.Max, slider.Step, trackLength))
             {
                 float along = trackLength * tick;
-                var color = (tick <= fraction + 0.0001f ? theme.Colors.Primary : theme.Colors.TextMuted)
+                var color = (tick * trackLength >= fillFrom - 0.01f && tick * trackLength <= fillTo + 0.01f ? theme.Colors.Primary : theme.Colors.TextMuted)
                     .Opacity(disabled ? 0.4f : 0.8f);
                 var tickRect = vertical
                     ? new Rect(geometry.TickLine, trackBounds.Bottom - along - tickWidth / 2f, tickLong, tickWidth)

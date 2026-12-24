@@ -1318,10 +1318,14 @@ internal sealed partial class InputDispatcher
             }
         }
 
-        // Fire PointerMove on the current target
+        // Fire PointerMove on the current target, and on what was pressed: a drag that leaves it is still its own.
         if (hitNode != null)
         {
             InvokePointerGesture(hitNode, g => g.PointerMove, evt);
+        }
+        if (isMouseDown && pressedNode is { } dragged && !ReferenceEquals(dragged, hitNode))
+        {
+            InvokePointerGesture(dragged, g => g.PointerMove, evt);
         }
 
         // DataGrid column resize drag
@@ -2259,7 +2263,20 @@ internal sealed partial class InputDispatcher
             sliderValue = sl.Bind.Value;
             if (evt.Button == NativeMouseButton.Left && sl is { IsDisabled: false, IsReadOnly: false })
             {
-                PressSlider(sl, evt.X, evt.Y);
+                if (evt.ClickCount == 2 && sl.RestValue is { } rest)
+                {
+                    rest = Math.Clamp(rest, sl.Min, sl.Max);
+                    sliderDragStartValue = rest;
+                    sliderValue = rest;
+                    if (rest != sl.Bind.Value)
+                    {
+                        sl.Bind.OnChange(rest);
+                    }
+                }
+                else
+                {
+                    PressSlider(sl, evt.X, evt.Y);
+                }
             }
         }
 
@@ -2751,6 +2768,12 @@ internal sealed partial class InputDispatcher
         // Held, and never dragged: a click after all.
         ReleaseHeldDrag();
         FinishHeldListClick();
+
+        // Let go of elsewhere, it is told all the same; over it, it is told below.
+        if (previousPressed != null && !ReferenceEquals(previousPressed, hitNode))
+        {
+            InvokePointerGesture(previousPressed, g => g.PointerUp, evt);
+        }
 
         // Clear pressed state on the previously pressed node
         if (previousPressed != null)

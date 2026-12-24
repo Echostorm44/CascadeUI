@@ -72,6 +72,27 @@ public class PointerGestureDispatchTests
         await Assert.That(presses).IsEquivalentTo([NativeMouseButton.Middle, NativeMouseButton.Middle]);
     }
 
+    /// <summary>What is dragged over the edge is still dragged, and once let go out there it is over.</summary>
+    [Test]
+    public async Task ADragThatLeavesTheNode_IsStillItsOwn()
+    {
+        var told = new List<string>();
+        var (root, _) = NestedSurface(new Column(children: [])
+            .OnPointerDown(_ => told.Add("down"))
+            .OnPointerMove(e => told.Add($"{e.Position.X},{e.Position.Y}"))
+            .OnPointerUp(_ => told.Add("up")));
+        dispatcher.SetRoot(root);
+
+        Mouse(NativeMouseEventType.MouseDown, 200, 200);
+        Mouse(NativeMouseEventType.MouseMove, 205, 200);
+        Mouse(NativeMouseEventType.MouseMove, 60, 30);
+        Mouse(NativeMouseEventType.MouseMove, 790, 590);
+        Mouse(NativeMouseEventType.MouseUp, 790, 590);
+        Mouse(NativeMouseEventType.MouseMove, 780, 590);
+
+        await Assert.That(string.Join(' ', told)).IsEqualTo("down 75,130 -70,-40 660,520 up");
+    }
+
     [Test]
     public async Task PointerMove_ReportsDeltaAndANodeRelativePosition()
     {

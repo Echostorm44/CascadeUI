@@ -495,6 +495,70 @@ public class ModifierRenderTests
         await Assert.That(value).IsBetween(45f, 55f);
     }
 
+    /// <summary>The filled part goes from the middle to the thumb, whichever side that is on, and a double click brings it back.</summary>
+    [Test]
+    public async Task SliderRestsAt_FillsFromThere_AndADoubleClickGoesBack()
+    {
+        using var tone = new ToneControl();
+        using var app = new RenderHarness(() => tone);
+        RenderHarness.Pixel empty = At(20);
+        // The track runs from 11 to 389, so its middle is at 200.
+        (int Left, int Right) Filled()
+        {
+            List<int> on = [];
+            app.Frame().Count(p =>
+            {
+                if (p.Y == 16 && p.X is >= 20 and <= 380 && (p.R, p.G, p.B) != (empty.R, empty.G, empty.B))
+                {
+                    on.Add(p.X);
+                }
+                return false;
+            });
+            return on.Count == 0 ? (0, 0) : (on.Min(), on.Max());
+        }
+
+        await Assert.That(Filled().Right - Filled().Left).IsLessThan(34).Because("at rest there is nothing but the thumb");
+        app.Click(294.5f, 16);
+        app.MoveMouse(200, 150);
+        await Assert.That(tone.Value).IsEqualTo(6f);
+        await Assert.That(Filled().Left).IsBetween(198, 202);
+        await Assert.That(Filled().Right).IsGreaterThan(275);
+        app.Click(105.5f, 16);
+        app.MoveMouse(200, 150);
+        await Assert.That(tone.Value).IsEqualTo(-6f);
+        await Assert.That(Filled().Left).IsLessThan(125);
+        await Assert.That(Filled().Right).IsBetween(198, 202);
+
+        app.DoubleClick(105.5f, 16);
+        await Assert.That(tone.Value).IsEqualTo(0f);
+        // Beside the thumb, too, and said once when it is over.
+        app.DoubleClick(350, 16);
+        await Assert.That(tone.Value).IsEqualTo(0f);
+        await Assert.That(tone.Committed[^1]).IsEqualTo(0f);
+
+        RenderHarness.Pixel At(int x)
+        {
+            RenderHarness.Pixel found = default;
+            app.Frame().Count(p =>
+            {
+                found = p.Y == 16 && p.X == x ? p : found;
+                return false;
+            });
+            return found;
+        }
+    }
+
+    private sealed class ToneControl : Component
+    {
+        internal float Value;
+        internal List<float> Committed { get; } = [];
+
+        protected override Node Render() => new Column(children:
+        [
+            new Slider(new Bindable<float>(Value, value => { Value = value; Invalidate(); }), -12, 12, 0.5f).RestsAt(0).OnCommit(Committed.Add),
+        ]);
+    }
+
     [Test]
     public async Task Slider_ArrowKeys_PageKeys_HomeAndEnd()
     {
@@ -1697,6 +1761,14 @@ internal sealed class RenderHarness : IDisposable
         orchestrator.Input.HandleMouseEvent(new NativeMouseEvent { X = x, Y = y, Type = NativeMouseEventType.MouseMove });
         orchestrator.Input.HandleMouseEvent(new NativeMouseEvent { X = x, Y = y, Type = NativeMouseEventType.MouseDown, Button = NativeMouseButton.Left });
         orchestrator.Input.HandleMouseEvent(new NativeMouseEvent { X = x, Y = y, Type = NativeMouseEventType.MouseUp, Button = NativeMouseButton.Left });
+        orchestrator.Tick();
+    }
+
+    public void DoubleClick(float x, float y)
+    {
+        Click(x, y);
+        orchestrator.Input.HandleMouseEvent(new NativeMouseEvent { X = x, Y = y, Type = NativeMouseEventType.MouseDown, Button = NativeMouseButton.Left, ClickCount = 2 });
+        orchestrator.Input.HandleMouseEvent(new NativeMouseEvent { X = x, Y = y, Type = NativeMouseEventType.MouseUp, Button = NativeMouseButton.Left, ClickCount = 2 });
         orchestrator.Tick();
     }
 

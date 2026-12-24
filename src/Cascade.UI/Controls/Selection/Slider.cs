@@ -61,6 +61,12 @@ public sealed class Slider : Node, IValidatable
     internal bool ShowTicksValue { get; set; }
     internal Orientation OrientationValue { get; set; } = Orientation.Horizontal;
     internal float? WidthValue { get; set; }
+
+    /// <summary>Where the filled part begins and a double click goes back to; null for the minimum, and no going back.</summary>
+    internal float? RestValue { get; set; }
+
+    /// <summary>Where on the track, from 0 to 1, the filled part begins.</summary>
+    internal float RestFraction => RestValue is { } rest && Max > Min ? (Math.Clamp(rest, Min, Max) - Min) / (Max - Min) : 0f;
     internal List<Func<float, ValidationResult>> ValidationRules { get; } = [];
     internal ValidationTrigger ValidationTriggerMode { get; set; } = ValidationTrigger.Blur;
 
@@ -208,6 +214,19 @@ public static class SliderExtensions
     public static Slider ShowTicks(this Slider slider, bool show = true)
     {
         slider.ShowTicksValue = show;
+        return slider;
+    }
+
+    /// <summary>
+    /// The value at which the slider changes nothing, for one that goes both ways, such as a tone control or a balance.
+    /// The filled part begins there instead of at the minimum, and a double click brings the slider back to it.
+    /// </summary>
+    /// <param name="slider">The slider.</param>
+    /// <param name="value">The value it rests at.</param>
+    public static Slider RestsAt(this Slider slider, float value)
+    {
+        ArgumentNullException.ThrowIfNull(slider);
+        slider.RestValue = value;
         return slider;
     }
 

@@ -133,7 +133,10 @@ public static class GestureExtensions
         return node;
     }
 
-    /// <summary>Registers a low-level pointer-move handler.</summary>
+    /// <summary>
+    /// Registers a low-level pointer-move handler. While a button is held that went down on the node, it is
+    /// told of moves outside it too, so that a drag may leave it.
+    /// </summary>
     public static T OnPointerMove<T>(this T node, Action<PointerEventArgs> handler) where T : Node
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -143,7 +146,7 @@ public static class GestureExtensions
         return node;
     }
 
-    /// <summary>Registers a low-level pointer-up handler.</summary>
+    /// <summary>Registers a low-level pointer-up handler, for a button let go over the node or that went down on it.</summary>
     public static T OnPointerUp<T>(this T node, Action<PointerEventArgs> handler) where T : Node
     {
         ArgumentNullException.ThrowIfNull(node);

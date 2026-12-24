@@ -6038,8 +6038,9 @@ internal sealed partial class InputDispatcher
             return;
         }
 
-        // A click on the row that is selected already, and is the only one, edits the cell. One of several becomes the only one.
-        bool wasSelected = tdn.IsRowSelected(row) && (tdn.SelectedRowCount == 1 || tdn.IsEditing);
+        // A click on a row that is selected already edits the cell (for all of them, if there are several), when the
+        // cell can be edited. When it can't, the row becomes the only one selected.
+        bool wasSelected = tdn.IsRowSelected(row);
         bool ctrl = lastMouseModifiers.HasFlag(ModifierKeys.Ctrl);
         bool shift = lastMouseModifiers.HasFlag(ModifierKeys.Shift);
 

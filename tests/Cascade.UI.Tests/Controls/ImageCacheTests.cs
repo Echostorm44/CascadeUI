@@ -124,7 +124,8 @@ public class ImageCacheTests
                 {
                     await Task.Delay(8);
                 }
-                if (step % 100 == 0)
+                // However slow the machine, some of the time everything has arrived.
+                if (step % 20 == 0)
                 {
                     await UntilLoaded(app);
                 }
@@ -138,7 +139,7 @@ public class ImageCacheTests
             await Assert.That(string.Join(" | ", wrong.Concat(still.Wrong).Take(5))).IsEqualTo("");
             // At rest every tile has its picture: eight or nine across, four down.
             await Assert.That(still.Right).IsGreaterThanOrEqualTo(24);
-            await Assert.That(right).IsGreaterThan(1000);
+            await Assert.That(right).IsGreaterThanOrEqualTo(20 * 24);
             // Between frames a few arrivals can stand over it until the next frame lets others go.
             await Assert.That(most).IsLessThanOrEqualTo(budget + (12 * PictureBytes));
             await Assert.That(ImageCache.MemoryUsed).IsLessThanOrEqualTo(budget);

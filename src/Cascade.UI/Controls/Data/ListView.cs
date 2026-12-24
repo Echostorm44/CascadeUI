@@ -612,7 +612,9 @@ public sealed partial class ListView<T> : Node, IListViewNode
         {
             return row;
         }
-        return row.Background(ThemeSwitcher.ActiveColors.Primary.Opacity(0.18f));
+        row.Background(ThemeSwitcher.ActiveColors.Primary.Opacity(0.18f));
+        // A tile stands by itself, where a row goes from edge to edge.
+        return IsTiled && row.LayoutData.CornerRadiusValue is null ? row.CornerRadius(ThemeSwitcher.Current.Radius.Lg) : row;
     }
 
     string IListViewNode.GetSectionKey(int sectionIndex)

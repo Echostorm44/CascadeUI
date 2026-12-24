@@ -167,6 +167,24 @@ public class ListViewSelectionTests
         dispatcher.HandleMouseEvent(new NativeMouseEvent { X = 20, Y = y, Type = NativeMouseEventType.MouseMove });
     }
 
+    [Test]
+    public async Task WithoutSelection_ClicksAreStillToldOf_AndFocusStays()
+    {
+        List<string> clicked = [];
+        ListView<string> list = new ListView<string>(["a", "b", "c"], s => new Label(s)).ItemHeight(RowHeight).OnItemClick(clicked.Add).OnActivate(activated.Add);
+        ((IListViewNode)list).ReorderBounds = new Rect(0, 0, 200, 90);
+        ((IListViewNode)list).ViewportHeight = 90;
+        TextInput search = new(new Bindable<string>("", _ => { }));
+        dispatcher.SetRoot(new Column(children: [search, list]));
+
+        Click(y: RowHeight + 5);
+        Click(y: RowHeight + 5, clickCount: 2);
+
+        await Assert.That(string.Join(' ', clicked)).IsEqualTo("b");
+        await Assert.That(string.Join(' ', activated)).IsEqualTo("b");
+        await Assert.That(FocusManager.FocusedElement).IsNotSameReferenceAs(list);
+    }
+
     private void Click(float y, int clickCount = 1)
     {
         dispatcher.HandleMouseEvent(new NativeMouseEvent { X = 20, Y = y, Type = NativeMouseEventType.MouseDown, Button = NativeMouseButton.Left, ClickCount = clickCount });

@@ -414,6 +414,12 @@ internal static class HitTester
         return FindListViewAt(root, x, y, static lv => lv.IsSelectable);
     }
 
+    /// <summary>Finds a ListView whose rows answer a click, whether it selects them or not.</summary>
+    internal static IListViewNode? FindClickableListViewAt(Node root, float x, float y)
+    {
+        return FindListViewAt(root, x, y, static lv => lv.AnswersClicks);
+    }
+
     /// <summary>
     /// Finds a ListView with swipe actions whose bounds contain the point. Used to
     /// arm a control-level horizontal swipe.

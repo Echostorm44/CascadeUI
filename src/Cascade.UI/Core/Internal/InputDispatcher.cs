@@ -2154,25 +2154,29 @@ internal sealed partial class InputDispatcher
         pressedNode = hitNode;
 
         // Click selects a row of a selectable list (and focuses the list for keyboard navigation);
-        // the second press of a double-click activates it.
+        // the second press of a double-click activates it. A list that doesn't select tells of the click only,
+        // and leaves the focus to what was clicked.
         Node? clickedList = null;
         if (rootNode != null && evt.Button == NativeMouseButton.Left
-            && HitTester.FindSelectableListViewAt(rootNode, evt.X, evt.Y) is { } selLv)
+            && HitTester.FindClickableListViewAt(rootNode, evt.X, evt.Y) is { } selLv)
         {
-            clickedList = selLv as Node;
+            clickedList = selLv.IsSelectable ? selLv as Node : null;
             int row = selLv.ItemIndexAt(evt.X - selLv.ReorderBounds.X, evt.Y - selLv.ReorderBounds.Y);
             if (row >= 0)
             {
-                selLv.SelectIndex(row);
-                if (selLv.FocusesOnClick && selLv is Node listNode)
+                if (selLv.IsSelectable)
                 {
-                    FocusManager.RequestFocus(listNode);
+                    selLv.SelectIndex(row);
+                    if (selLv.FocusesOnClick && selLv is Node listNode)
+                    {
+                        FocusManager.RequestFocus(listNode);
+                    }
                 }
                 if (evt.ClickCount >= 2)
                 {
                     selLv.ActivateIndex(row);
                 }
-                else if (selLv is IRowDragSource { CanDragRows: true })
+                else if (selLv is IRowDragSource { CanDragRows: true } && selLv.IsSelectable)
                 {
                     heldListClick = (selLv, row);
                 }

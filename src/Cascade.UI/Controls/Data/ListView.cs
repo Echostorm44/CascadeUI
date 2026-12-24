@@ -101,6 +101,8 @@ internal interface IListViewNode
     // ── Selection and keyboard navigation (flat lists) ──
     /// <summary>Whether rows can be selected (a flat list with a selection mode).</summary>
     bool IsSelectable { get; }
+    /// <summary>Whether a click on a row does anything: selects it, or is wanted by OnItemClick or OnActivate, which need no selection.</summary>
+    bool AnswersClicks { get; }
     /// <summary>Whether a click on a row moves keyboard focus to the list (see <see cref="ListView{T}.FocusOnClick"/>).</summary>
     bool FocusesOnClick { get; }
     /// <summary>Whether moving the pointer over a row selects it (see <see cref="ListView{T}.SelectOnHover"/>).</summary>
@@ -345,7 +347,7 @@ public sealed partial class ListView<T> : Node, IListViewNode
     /// <summary>
     /// Called when an item is clicked, selected already or not, after the selection has moved to it. Moving the
     /// selection with the arrow keys does not call it, nor does the second press of a double-click, which is
-    /// <see cref="OnActivate"/>.
+    /// <see cref="OnActivate"/>. It is called without a selection too (<see cref="SelectionMode.None"/>).
     /// </summary>
     public ListView<T> OnItemClick(Action<T> onItemClick)
     {
@@ -494,6 +496,8 @@ public sealed partial class ListView<T> : Node, IListViewNode
     }
 
     bool IListViewNode.IsSelectable => SelectionMode != SelectionMode.None && Sections is null;
+
+    bool IListViewNode.AnswersClicks => Sections is null && (SelectionMode != SelectionMode.None || onItemClickHandler is not null || onActivateHandler is not null);
 
     // The selection this node made itself (keyboard or click) until the app re-renders with the new
     // Selected value — so a second arrow press before that re-render moves on from the new row.

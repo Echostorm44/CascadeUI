@@ -1443,6 +1443,29 @@ public class ModifierRenderTests
         await Assert.That(rendered.Distinct().Single()).IsEqualTo("1");
     }
 
+    /// <summary>An empty grid says what it is told to, nothing when told that, and its usual words otherwise.</summary>
+    [Test]
+    public async Task DataGrid_EmptyText_IsWhatAnEmptyGridSays()
+    {
+        static byte[] Drawn(string? text)
+        {
+            var grid = new DataGrid<string>(new Bindable<IReadOnlyList<string>>([], _ => { }), [DataGridColumn<string>.Computed("Name", name => name)]);
+            if (text is not null)
+            {
+                grid.EmptyText(text);
+            }
+            using var app = new RenderHarness(() => grid.Height(110).Width(300));
+            return app.Frame().Rgba;
+        }
+
+        var silent = Drawn("");
+        int Differs(string? text) => Drawn(text).Zip(silent).Count(pair => pair.First != pair.Second);
+
+        await Assert.That(Differs(null)).IsGreaterThan(20).Because("it says No items");
+        await Assert.That(Differs("No items")).IsEqualTo(Differs(null));
+        await Assert.That(Differs("Nothing was found by that name")).IsGreaterThan(Differs(null) * 2);
+    }
+
     [Test]
     public async Task NotificationBell_Disabled_IgnoresClicks()
     {

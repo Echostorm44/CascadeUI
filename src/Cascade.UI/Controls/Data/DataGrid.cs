@@ -552,7 +552,26 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         return this;
     }
 
-    /// <summary>Sets the empty state displayed when the grid has no rows.</summary>
+    private string? emptyText;
+
+    string? ITabularDataNode.EmptyText => emptyText;
+
+    /// <summary>
+    /// What the grid says in place of its rows while there are none, such as "Looking…" or "Nothing
+    /// was found". An empty text says nothing; without this it says "No items". Rows that a filter
+    /// of the grid hides are still "No matching rows".
+    /// </summary>
+    public DataGrid<T> EmptyText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        emptyText = text;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the empty state displayed when the grid has no rows. The grid doesn't draw it yet; words
+    /// are said with <see cref="EmptyText"/>.
+    /// </summary>
     public DataGrid<T> EmptyState(Node emptyState)
     {
         emptyStateNode = emptyState;

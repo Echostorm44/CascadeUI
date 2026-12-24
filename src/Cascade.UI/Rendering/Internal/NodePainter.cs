@@ -11270,7 +11270,7 @@ internal sealed partial class NodePainter
         // broken.
         if (tdn.RowCount == 0)
         {
-            string emptyMsg = tdn.HasActiveFilter ? "No matching rows" : "No items";
+            string emptyMsg = tdn.HasActiveFilter ? "No matching rows" : tdn.EmptyText ?? "No items";
             var emptyColor = theme.Colors.TextMuted;
             var emptySize = ctx.MeasureText(emptyMsg, cellFontSize);
             float emptyX = bounds.X + (bounds.Width - emptySize.Width) / 2f;

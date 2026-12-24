@@ -475,6 +475,9 @@ internal interface ITabularDataNode
     /// <summary>Whether any filter is currently active (column or global).</summary>
     bool HasActiveFilter { get; }
 
+    /// <summary>What an empty table says in place of its rows; null for the usual words.</summary>
+    string? EmptyText => null;
+
     /// <summary>The current global filter text, or empty.</summary>
     string GlobalFilterText { get; }
 

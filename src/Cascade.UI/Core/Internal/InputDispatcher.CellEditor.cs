@@ -45,7 +45,7 @@ internal sealed partial class InputDispatcher
     }
 
     /// <summary>Writes what was typed, or forgets it when it can't be written: nobody is there any more to put it right.</summary>
-    private void EndCellEdit(ITabularDataNode tdn)
+    private static void EndCellEdit(ITabularDataNode tdn)
     {
         if (tdn.IsEditing && !tdn.CommitEdit())
         {

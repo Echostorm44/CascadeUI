@@ -9,6 +9,7 @@ namespace Cascade.UI;
 public sealed partial class DataGrid<T> : ITabularRatings
 {
     private Func<T, bool>? mutedRow;
+    private long hoveredSince;
 
     /// <summary>
     /// Rows whose texts are drawn fainter: what is there but can't be used now, such as a file that is
@@ -22,6 +23,12 @@ public sealed partial class DataGrid<T> : ITabularRatings
     }
 
     bool ITabularDataNode.IsRowMuted(int row) => mutedRow is not null && mutedRow(Items.Value[MapRow(row)]);
+
+    bool ITabularDataNode.IsCellMuted(int row, int col) => columns[col].mutedGetter is { } muted && muted(Items.Value[MapRow(row)]);
+
+    bool ITabularDataNode.ShortensStart(int col) => columns[col].shortensStart;
+
+    long ITabularDataNode.HoveredSince => hoveredSince;
 
     Icon? ITabularDataNode.GetCellIcon(int row, int col) => columns[col].iconGetter is { } icon ? icon(Items.Value[MapRow(row)]) : null;
 

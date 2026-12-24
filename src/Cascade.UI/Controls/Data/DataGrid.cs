@@ -1049,7 +1049,11 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     int ITabularDataNode.HoveredRowIndex
     {
         get => hoveredRowIdx;
-        set => hoveredRowIdx = value;
+        set
+        {
+            hoveredSince = hoveredRowIdx == value ? hoveredSince : System.Diagnostics.Stopwatch.GetTimestamp();
+            hoveredRowIdx = value;
+        }
     }
 
     bool ITabularDataNode.IsHoverHighlightEnabled => true;
@@ -2760,7 +2764,11 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     int ITabularDataNode.HoveredColIndex
     {
         get => hoveredColIndex;
-        set => hoveredColIndex = value;
+        set
+        {
+            hoveredSince = hoveredColIndex == value ? hoveredSince : System.Diagnostics.Stopwatch.GetTimestamp();
+            hoveredColIndex = value;
+        }
     }
 
     void ITabularDataNode.ValidateRow(int displayRow)
@@ -3721,6 +3729,8 @@ public sealed class DataGridColumn<T>
     internal Func<T, bool>? editAllowed;
     internal Func<T, float>? progressGetter;
     internal Func<T, Icon?>? iconGetter;
+    internal Func<T, bool>? mutedGetter;
+    internal bool shortensStart;
     internal Func<T, Node>? displayRenderer;
     internal Func<T, Node>? editorRenderer;
     internal IReadOnlyList<object>? selectOptions;
@@ -3965,6 +3975,27 @@ public sealed class DataGridColumn<T>
     {
         ArgumentNullException.ThrowIfNull(icon);
         iconGetter = icon;
+        return this;
+    }
+
+    /// <summary>
+    /// Draws the cell's text fainter for some items: what only is there for completeness beside what
+    /// matters, such as values that stay the same in a list of changes. Asked at each frame, so it should be quick.
+    /// </summary>
+    public DataGridColumn<T> MutedCells(Func<T, bool> isMuted)
+    {
+        ArgumentNullException.ThrowIfNull(isMuted);
+        mutedGetter = isMuted;
+        return this;
+    }
+
+    /// <summary>
+    /// Cuts a text that is too long at its start: "…\Album\01 Song.mp3". For paths and other texts whose
+    /// end tells them apart.
+    /// </summary>
+    public DataGridColumn<T> ShortenStart(bool enabled = true)
+    {
+        shortensStart = enabled;
         return this;
     }
 

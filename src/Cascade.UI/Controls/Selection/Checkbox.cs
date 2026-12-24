@@ -65,6 +65,9 @@ public sealed class Checkbox : Node, IValidatable
     internal bool IsDisabled { get; set; }
     internal bool IsReadOnly { get; set; }
 
+    /// <summary>What is said about it when the pointer rests on it.</summary>
+    internal LocKey TooltipText { get; set; }
+
     /// <summary>
     /// Runs all registered validation rules against the current boolean value.
     /// Returns the first failing result or <see cref="ValidationResult.Ok"/>.
@@ -115,6 +118,17 @@ public static class CheckboxExtensions
     public static Checkbox ReadOnly(this Checkbox checkbox, bool readOnly = true)
     {
         checkbox.IsReadOnly = readOnly;
+        return checkbox;
+    }
+
+    /// <summary>
+    /// Says more than the label has room for, when the pointer rests on the checkbox. A screen reader
+    /// says it after the label.
+    /// </summary>
+    public static Checkbox Tooltip(this Checkbox checkbox, LocKey text)
+    {
+        checkbox.TooltipText = text;
+        checkbox.LayoutData.A11yDescription ??= text.Resolve();
         return checkbox;
     }
 

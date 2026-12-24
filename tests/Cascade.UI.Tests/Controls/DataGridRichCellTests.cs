@@ -112,6 +112,37 @@ public class DataGridRichCellTests
     }
 
     [Test]
+    public async Task ATextCutOffIsSaidWholeWhenThePointerRests()
+    {
+        Show(new DataGrid<Song>(new Bindable<IReadOnlyList<Song>>(songs, _ => { }),
+            [DataGridColumn<Song>.Computed("Title", song => new string('W', song.Title == "Creep" ? 200 : 2)).Width(100).ShortenStart().MutedCells(song => song.Title == "Lucky")])
+            .RowHeight(RowHeight));
+        grid.LayoutData.Bounds = new Rect(0, 0, 600, 400);
+        grid.LayoutData.IsVisible = true;
+        await Assert.That(Table.ShortensStart(0)).IsTrue();
+        await Assert.That((Table.IsCellMuted(1, 0), Table.IsCellMuted(2, 0))).IsEqualTo((false, true));
+
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Mouse(NativeMouseEventType.MouseMove, 20, 1);
+        long since = Table.HoveredSince;
+        await Assert.That(since).IsGreaterThanOrEqualTo(start);
+        NodePainter.NextRepaintDue = 0;
+        painter.Paint(grid);
+        // Not yet, but it asks to be painted again when it is time.
+        await Assert.That(NodePainter.NextRepaintDue).IsGreaterThan(since);
+
+        // Within the cell it goes on resting; in another it begins again.
+        Mouse(NativeMouseEventType.MouseMove, 30, 1);
+        await Assert.That(Table.HoveredSince).IsEqualTo(since);
+        Mouse(NativeMouseEventType.MouseMove, 30, 2);
+        await Assert.That(Table.HoveredSince).IsGreaterThan(since);
+        // What is whole has nothing to add.
+        NodePainter.NextRepaintDue = 0;
+        painter.Paint(grid);
+        await Assert.That(NodePainter.NextRepaintDue).IsEqualTo(0L);
+    }
+
+    [Test]
     public async Task HoveringShowsWhatAClickWouldGive()
     {
         Mouse(NativeMouseEventType.MouseMove, At(4f), 1);

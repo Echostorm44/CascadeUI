@@ -175,6 +175,14 @@ public class CheckboxTests
     }
 
     [Test]
+    public async Task WhatIsSaidOnHoverIsSaidByAScreenReader()
+    {
+        var checkbox = new Checkbox(CreateBoolBinding(false), "Junk").Tooltip("Web addresses and the like");
+        await Assert.That(checkbox.TooltipText.Resolve()).IsEqualTo("Web addresses and the like");
+        await Assert.That(checkbox.LayoutData.A11yDescription).IsEqualTo("Web addresses and the like");
+    }
+
+    [Test]
     public async Task FluentChaining_ReturnsSameInstance()
     {
         var binding = CreateBoolBinding(false);

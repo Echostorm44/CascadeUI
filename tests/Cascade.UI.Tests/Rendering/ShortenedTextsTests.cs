@@ -16,6 +16,14 @@ public class ShortenedTextsTests
         await Assert.That(new ShortenedTexts().Fit(text, width, 13f, Measure)).IsEqualTo(expected);
 
     [Test]
+    [Arguments("Album\\01 Song.mp3", 110f, "…1 Song.mp3")]
+    [Arguments("Album\\01 Song.mp3", 100f, "…Song.mp3")]
+    [Arguments("ab\U0001F3B5cd", 45f, "…cd")]
+    [Arguments("abc", 5f, "…")]
+    public async Task ItKeepsTheEndThatFits(string text, float width, string expected) =>
+        await Assert.That(new ShortenedTexts().Fit(text, width, 13f, Measure, keepsEnd: true)).IsEqualTo(expected);
+
+    [Test]
     public async Task ATextIsCutOnce()
     {
         ShortenedTexts texts = new();

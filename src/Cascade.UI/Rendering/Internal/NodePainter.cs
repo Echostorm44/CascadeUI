@@ -5289,28 +5289,30 @@ internal sealed partial class NodePainter
                     stroke: new Stroke(t.FocusRingColor.ScaleAlpha(focusT), outlineWidth),
                     radius: t.Radius + outlineOffset);
             }
+
+            // Label text to the right of the box, as faint as the box when it can't be used
+            string labelText = cb.Label.Resolve();
+            if (!string.IsNullOrEmpty(labelText))
+            {
+                var labelBounds = new Rect(
+                    boxBounds.Right + t.LabelGap,
+                    bounds.Y,
+                    bounds.Width - t.Size - t.LabelGap,
+                    bounds.Height);
+
+                // Ellipsis rather than a hard clip: when a caller pins a checkbox narrower than its
+                // label, "Show pruned…" tells them the text was cut. A clean cut at a word boundary
+                // reads as a different, shorter label and is invisible as a bug.
+                PaintText(labelText, labelBounds, 0, theme.Colors.Text,
+                    overflow: TextOverflow.Ellipsis);
+            }
         }
         finally
         {
             opacity.Dispose();
         }
 
-        // Label text to the right of the box
-        string labelText = cb.Label.Resolve();
-        if (!string.IsNullOrEmpty(labelText))
-        {
-            var labelBounds = new Rect(
-                boxBounds.Right + t.LabelGap,
-                bounds.Y,
-                bounds.Width - t.Size - t.LabelGap,
-                bounds.Height);
-
-            // Ellipsis rather than a hard clip: when a caller pins a checkbox narrower than its
-            // label, "Show pruned…" tells them the text was cut. A clean cut at a word boundary
-            // reads as a different, shorter label and is invisible as a bug.
-            PaintText(labelText, labelBounds, 0, theme.Colors.Text,
-                overflow: TextOverflow.Ellipsis);
-        }
+        DeferTooltipIfHovered(cb, cb.TooltipText.Resolve(), bounds);
     }
 
     private void PaintCheckMark(Rect box, ColorValue color, float progress = 1f)
@@ -11459,6 +11461,45 @@ internal sealed partial class NodePainter
         return new Rect(x, absoluteY + headerHeight, 100f, rowHeight);
     }
 
+    /// <summary>A tick box in a cell: what the pointer does there is to change it, and a mark alone wouldn't say so.</summary>
+    private void PaintCheckCell(bool isChecked, Point center, float rowHeight, bool isHovered)
+    {
+        var t = theme.Checkbox;
+        float size = Math.Min(t.Size, rowHeight - 8f);
+        var box = new Rect(MathF.Round(center.X - (size / 2f)), MathF.Round(center.Y - (size / 2f)), size, size);
+        if (isChecked)
+        {
+            ctx.DrawRect(box, isHovered ? ColorValue.Lerp(t.CheckedBg, new ColorValue("#FFFFFF"), 0.12f) : t.CheckedBg, radius: t.Radius);
+            PaintCheckMark(box, t.CheckColor);
+        }
+        else
+        {
+            ctx.DrawRect(box, t.Background, stroke: new Stroke(isHovered ? t.CheckedBg : t.BorderColor, t.BorderWidth), radius: t.Radius);
+        }
+    }
+
+    /// <summary>
+    /// Shows all of a text that is cut off in its cell, once the pointer has rested there: moving across a
+    /// table is not to raise a tooltip for each cell on the way.
+    /// </summary>
+    private void DeferWholeCellText(string text, long since, Rect cell)
+    {
+        if (since == 0 || text.Length == 0)
+        {
+            return;
+        }
+        long due = since + (Stopwatch.Frequency * RestBeforeCellText / 1000);
+        if (Stopwatch.GetTimestamp() < due)
+        {
+            RequestRepaintAt(due);
+            return;
+        }
+        (deferredOverlays ??= []).Add(() => PaintTooltipOverlay(text, cell));
+    }
+
+    /// <summary>How long the pointer rests on a cell before it says all of its text, in milliseconds.</summary>
+    private const int RestBeforeCellText = 600;
+
     private void PaintTabularDataRow(
         ITabularDataNode tdn, int r, float rowY, float rowHeight,
         Rect bounds, float[] colWidths,
@@ -11556,7 +11597,11 @@ internal sealed partial class NodePainter
                 float cx = colX + colWidths[c] / 2f;
                 float cy = rowY + rowHeight / 2f;
 
-                if (val)
+                if (tdn.IsColumnEditable(c))
+                {
+                    PaintCheckCell(val, new Point(cx, cy), rowHeight, isHovered: tdn.HoveredRowIndex == r && tdn.HoveredColIndex == c);
+                }
+                else if (val)
                 {
                     var successColor = new ColorValue("#4CAF50");
                     ctx.DrawCircle(new Point(cx, cy), boolCircleRadius, successColor);
@@ -11581,7 +11626,11 @@ internal sealed partial class NodePainter
                     float textRoom = colWidths[c] - (2f * pad);
                     if (textSize.Width > textRoom && textRoom > 0f)
                     {
-                        cellStr = shortenedTexts.Fit(cellStr, textRoom, cellFontSize, measureWidth ??= (text, size) => ctx.MeasureText(text, size).Width);
+                        if (tdn.HoveredRowIndex == r && tdn.HoveredColIndex == c)
+                        {
+                            DeferWholeCellText(cellStr, tdn.HoveredSince, new Rect(absoluteX + colX, absoluteY + rowY, colWidths[c], rowHeight));
+                        }
+                        cellStr = shortenedTexts.Fit(cellStr, textRoom, cellFontSize, measureWidth ??= (text, size) => ctx.MeasureText(text, size).Width, tdn.ShortensStart(c));
                         textSize = ctx.MeasureText(cellStr, cellFontSize);
                     }
 
@@ -11593,7 +11642,7 @@ internal sealed partial class NodePainter
                     };
 
                     ctx.DrawText(cellStr, MathF.Round(textX), MathF.Round(rowY + (rowHeight - textSize.Height) / 2f),
-                        cellFontSize, cellText);
+                        cellFontSize, tdn.IsCellMuted(r, c) ? theme.Colors.TextMuted : cellText);
                 }
             }
 

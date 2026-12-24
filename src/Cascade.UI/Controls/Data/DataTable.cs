@@ -139,6 +139,15 @@ internal interface ITabularDataNode
     /// <summary>Whether a row's texts are drawn fainter.</summary>
     bool IsRowMuted(int row) => false;
 
+    /// <summary>Whether one cell's text is drawn fainter.</summary>
+    bool IsCellMuted(int row, int col) => false;
+
+    /// <summary>Whether a text too long for a column loses its start, and not its end.</summary>
+    bool ShortensStart(int col) => false;
+
+    /// <summary>When the pointer came to the cell it is over, as a <see cref="System.Diagnostics.Stopwatch"/> tells it; 0 when that isn't known.</summary>
+    long HoveredSince => 0;
+
     /// <summary>An icon that takes the place of a cell's text, or null.</summary>
     Icon? GetCellIcon(int row, int col) => null;
 

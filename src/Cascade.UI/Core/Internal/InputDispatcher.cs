@@ -3240,6 +3240,23 @@ internal sealed partial class InputDispatcher
 
     internal void HandleKeyEvent(NativeKeyEvent evt)
     {
+        bool wasHandlingKey = IsHandlingKey;
+        IsHandlingKey = true;
+        try
+        {
+            DispatchKeyEvent(evt);
+        }
+        finally
+        {
+            IsHandlingKey = wasHandlingKey;
+        }
+    }
+
+    /// <summary>Whether what is happening now comes of a key, so focus moved by it is shown.</summary>
+    internal static bool IsHandlingKey { get; private set; }
+
+    private void DispatchKeyEvent(NativeKeyEvent evt)
+    {
         ForgetLiveBounds();
         bool isCharacter = evt.Character is not null && evt.Key == Key.None;
         if (!isCharacter)
@@ -3709,6 +3726,14 @@ internal sealed partial class InputDispatcher
                 ib.OnClick();
                 return;
             }
+
+            if (focusedNode is not null && IsTappedByKeys(focusedNode))
+            {
+                suppressNextCharacter = true;
+                focusedNode.LayoutData.GestureData!.Tap!();
+                RequestRepaint?.Invoke();
+                return;
+            }
         }
 
         // Space flips a focused checkbox or toggle, as a click does.
@@ -4125,6 +4150,37 @@ internal sealed partial class InputDispatcher
         current?.SeedEditBuffersForFocus(previousFocus, newFocus);
     }
 
+    /// <summary>Scrolls every scroll view around a node as little as shows it: focus that a key moves is never out of sight.</summary>
+    private void ScrollIntoView(Node node)
+    {
+        var path = new List<Node>();
+        if (rootNode is null || !TryGetAbsoluteBounds(node, out var bounds) || !FindPath(rootNode, node, path))
+        {
+            return;
+        }
+
+        // From the inside out: what an inner one moves by, the outer ones see it moved.
+        for (int i = path.Count - 2; i >= 0; i--)
+        {
+            if (path[i] is not ScrollView view || !TryGetAbsoluteBounds(view, out var area))
+            {
+                continue;
+            }
+            var control = view.Control;
+            var (fromX, fromY) = (control.OffsetX, control.OffsetY);
+            float x = view.ScrollsHorizontally ? Reveal(fromX, bounds.X - area.X, bounds.Width, control.ViewportSize.Width) : fromX;
+            float y = view.ScrollsVertically ? Reveal(fromY, bounds.Y - area.Y, bounds.Height, control.ViewportSize.Height) : fromY;
+            if (control.MoveTo(x, y))
+            {
+                bounds = new Rect(bounds.X + fromX - control.OffsetX, bounds.Y + fromY - control.OffsetY, bounds.Width, bounds.Height);
+            }
+        }
+
+        // Of something larger than the view, its beginning.
+        static float Reveal(float offset, float at, float size, float viewport) => viewport <= 0f
+            ? offset : LayoutSolver.ScrollToReveal(offset, offset + at, Math.Min(size, viewport), viewport);
+    }
+
     private void SeedEditBuffersForFocus(Node? previousFocus, Node? newFocus)
     {
         // Clear the control we are leaving so its popup/caret state does not linger.
@@ -4140,6 +4196,23 @@ internal sealed partial class InputDispatcher
         }
 
         CaretResetTimestamp = Stopwatch.GetTimestamp();
+        if (rootNode is not null && !ReferenceEquals(previousFocus, newFocus))
+        {
+            // Both look different now, also where a scroll view keeps a picture of them.
+            if (previousFocus is not null)
+            {
+                MarkScrollViewLayersDirty(rootNode, previousFocus);
+            }
+            if (newFocus is not null)
+            {
+                MarkScrollViewLayersDirty(rootNode, newFocus);
+                if (IsHandlingKey)
+                {
+                    ScrollIntoView(newFocus);
+                }
+            }
+            RequestRepaint?.Invoke();
+        }
 
         // A number typed into the field being left is saved (whatever moved focus: Tab, a click, the
         // app), and the shared typing buffer never carries over into the next NumberInput.
@@ -9682,6 +9755,13 @@ internal sealed partial class InputDispatcher
 
         return null;
     }
+
+    /// <summary>
+    /// A node that isn't a control, made one by being focusable and having something to do when tapped. One that Tab
+    /// skips is one too: the app moves the focus to it, as with the arrow keys along a list.
+    /// </summary>
+    internal static bool IsTappedByKeys(Node node) =>
+        node.LayoutData is { FocusData.RegistrationOrder: > 0, GestureData.Tap: not null } && !IsFocusableControl(node);
 
     /// <summary>
     /// The control types that take keyboard focus, by a click or by Tab: everything here answers

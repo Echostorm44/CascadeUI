@@ -290,6 +290,22 @@ public sealed class DialogTests
         await Within(task);
     }
 
+    [Test]
+    public async Task NotDismissedByAClickOutside_StillClosesOnEscape()
+    {
+        using var orch = Mount<Page>();
+        var task = Dialog.ShowAsync<LockedDialog>(new DialogOptions { DismissOnBackdropClick = false });
+        orch.Tick();
+
+        Click(orch, new Point(5f, 595f));
+        orch.Tick();
+        await Assert.That(task.IsCompleted).IsFalse();
+        await Assert.That(orch.Overlays.HasLiveEntries).IsTrue();
+
+        Key(orch, Cascade.UI.Key.Escape);
+        await Within(task);
+    }
+
     // ── Modality and focus ────────────────────────────────────────────
 
     [Test]

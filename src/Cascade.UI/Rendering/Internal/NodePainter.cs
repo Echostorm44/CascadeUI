@@ -482,6 +482,14 @@ internal sealed partial class NodePainter
                 localBounds.Width - padding.Horizontal,
                 localBounds.Height - padding.Vertical);
             PaintNodeContentOnly(node, contentBounds);
+
+            // A node made a button this way has no focus look of its own. The ring is inside it, where nothing cuts it off.
+            if (FocusManager.LastFocusWasKeyboard && ReferenceEquals(FocusManager.FocusedElement, node)
+                && data.FocusData?.FocusRingVisible == true && InputDispatcher.IsTappedByKeys(node))
+            {
+                ctx.DrawRect(new Rect(1f - padding.Left, 1f - padding.Top, bounds.Width - 2f, bounds.Height - 2f),
+                    stroke: new Stroke(theme.Colors.Focus, 2f), radius: data.CornerRadiusValue ?? 0f);
+            }
         }
         finally
         {

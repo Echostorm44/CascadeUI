@@ -83,8 +83,8 @@ public static class FocusManager
             RegisterFocusableUnsafe(node);
         }
 
-        // Mouse-initiated focus — don't show focus ring
-        LastFocusWasKeyboard = false;
+        // Asked for by a key, the ring shows where focus went; after a click the user knows.
+        LastFocusWasKeyboard = InputDispatcher.IsHandlingKey;
 
         NotifyFocusChanged(previous, false);
         if (!ReferenceEquals(previous, node))
@@ -201,21 +201,26 @@ public static class FocusManager
                 focusedElement = replacement;
             }
 
-            for (int i = 0; i < focusableNodes.Count; i++)
+            if (oldNode.LayoutData.FocusData is not { } before)
             {
-                if (focusableNodes[i].TryGetTarget(out var target)
-                    && ReferenceEquals(target, oldNode))
-                {
-                    focusableNodes[i] = new WeakReference<Node>(replacement);
+                return; // it was never one of them
+            }
 
-                    // Transfer focus data (tab index, registration order)
-                    if (oldNode.LayoutData.FocusData is not null)
-                    {
-                        replacement.LayoutData.FocusData = oldNode.LayoutData.FocusData;
-                    }
-
-                    break;
-                }
+            // What the new view says of the node counts; it keeps its place in the order.
+            if (replacement.LayoutData.FocusData is { } now && !ReferenceEquals(now, before))
+            {
+                now.RegistrationOrder = before.RegistrationOrder;
+                now.MountFocusApplied |= before.MountFocusApplied;
+            }
+            else
+            {
+                replacement.LayoutData.FocusData = before;
+            }
+            focusableNodes.RemoveAll(reference => reference.TryGetTarget(out var target) && ReferenceEquals(target, replacement));
+            int place = focusableNodes.FindIndex(reference => reference.TryGetTarget(out var target) && ReferenceEquals(target, oldNode));
+            if (place >= 0)
+            {
+                focusableNodes[place] = new WeakReference<Node>(replacement);
             }
         }
     }
@@ -505,7 +510,10 @@ public static class FocusExtensions
         return node;
     }
 
-    /// <summary>Marks the node as focusable with an optional tab index override.</summary>
+    /// <summary>
+    /// Marks the node as focusable with an optional tab index override. One with an <c>OnTap</c> handler is then a
+    /// button to the keyboard and to screen readers: Enter and Space tap it, and a ring shows when it has focus.
+    /// </summary>
     public static T Focusable<T>(this T node, TabIndex? index = null) where T : Node
     {
         ArgumentNullException.ThrowIfNull(node);

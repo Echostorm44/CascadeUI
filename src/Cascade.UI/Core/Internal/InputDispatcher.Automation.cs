@@ -26,6 +26,7 @@ internal sealed partial class InputDispatcher
         current = this;
         FocusManager.RequestFocus(node);
         FocusManager.LastFocusWasKeyboard = true;
+        ScrollIntoView(node);
         RequestRepaint?.Invoke();
     }
 

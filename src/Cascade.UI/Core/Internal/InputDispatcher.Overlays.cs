@@ -183,7 +183,7 @@ internal sealed partial class InputDispatcher
                 return true;
             }
 
-            if (evt.Type == NativeMouseEventType.MouseDown && entry.Dismissable)
+            if (evt.Type == NativeMouseEventType.MouseDown && entry is { Dismissable: true, DismissOnBackdropClick: true })
             {
                 overlays.Close(entry, null);
                 if (entry.BlocksInput)

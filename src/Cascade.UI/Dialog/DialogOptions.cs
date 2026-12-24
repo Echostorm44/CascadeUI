@@ -18,6 +18,12 @@ public class DialogOptions
     /// </summary>
     public bool Dismissable { get; init; } = true;
 
+    /// <summary>
+    /// Whether a click outside a dismissable dialog dismisses it, as Escape does. Turn it off where a stray click would
+    /// lose what somebody has written. Default: true.
+    /// </summary>
+    public bool DismissOnBackdropClick { get; init; } = true;
+
     /// <summary>Whether to show a backdrop behind the dialog. Default: true.</summary>
     public bool ShowBackdrop { get; init; } = true;
 

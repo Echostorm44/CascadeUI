@@ -484,6 +484,11 @@ internal static class AccessibilityTreeBuilder
         // containers have names like "Row" and "Grid" that would otherwise read as table parts.
         var inferred = InferRoleFromControl(node);
         var type = node.GetType();
+        if (inferred == AccessibleRole.None && InputDispatcher.IsTappedByKeys(node))
+        {
+            return AccessibleRole.Button;
+        }
+
         return inferred != AccessibleRole.None || type.Assembly == typeof(Node).Assembly ? inferred : InferRoleFromType(type);
     }
 

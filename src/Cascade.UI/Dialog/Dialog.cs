@@ -285,6 +285,7 @@ public static class Dialog
             AccessibleLabel = options.Title ?? accessibleLabel,
             Role = options.Style == DialogStyle.Destructive ? AccessibleRole.AlertDialog : AccessibleRole.Dialog,
             Dismissable = options.Dismissable,
+            DismissOnBackdropClick = options.DismissOnBackdropClick,
             ShowBackdrop = options.ShowBackdrop,
             BackdropOpacity = options.BackdropOpacity,
             BlocksInput = true,

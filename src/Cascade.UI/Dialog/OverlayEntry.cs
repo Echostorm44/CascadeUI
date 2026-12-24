@@ -76,6 +76,9 @@ internal sealed class OverlayEntry
     /// <summary>Escape and a click outside the panel close it.</summary>
     internal bool Dismissable { get; init; } = true;
 
+    /// <summary>Whether a click outside does it too, where it is dismissable.</summary>
+    internal bool DismissOnBackdropClick { get; init; } = true;
+
     internal bool ShowBackdrop { get; init; }
 
     /// <summary>Backdrop opacity override; null uses the theme's backdrop colour as it is.</summary>

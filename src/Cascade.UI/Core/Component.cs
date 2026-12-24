@@ -73,9 +73,19 @@ public abstract class Component : Node, IDisposable
     }
 
     /// <summary>
-    /// Called whenever this component's layout bounds change after the initial
-    /// mount. Not called on first mount — <see cref="OnMounted"/> is the place
-    /// for initial bounds-dependent work.
+    /// Called once, when layout has given this component its first bounds. They are not known yet
+    /// in <see cref="OnMounted"/> or the first <see cref="Render"/>, so a component that adapts to
+    /// its size decides here how it begins, and calls <see cref="Invalidate"/> if that is different
+    /// from what it rendered. Later changes come to <see cref="OnBoundsChanged"/>.
+    /// </summary>
+    /// <param name="bounds">The component's first bounds.</param>
+    protected virtual void OnFirstBounds(Rect bounds)
+    {
+    }
+
+    /// <summary>
+    /// Called whenever this component's layout bounds change after the first ones, which come to
+    /// <see cref="OnFirstBounds"/>.
     /// </summary>
     /// <param name="previousBounds">The bounds before the change.</param>
     /// <param name="currentBounds">The new bounds after the change.</param>
@@ -251,6 +261,14 @@ public abstract class Component : Node, IDisposable
     internal void InvokeOnBoundsChanged(Rect previousBounds, Rect currentBounds)
     {
         OnBoundsChanged(previousBounds, currentBounds);
+    }
+
+    /// <summary>
+    /// Invokes the <see cref="OnFirstBounds"/> hook. Called by <c>ComponentHost</c>.
+    /// </summary>
+    internal void InvokeOnFirstBounds(Rect bounds)
+    {
+        OnFirstBounds(bounds);
     }
 
     /// <summary>

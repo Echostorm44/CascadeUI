@@ -249,7 +249,7 @@ internal sealed class ComponentHost
 
     /// <summary>
     /// Updates the component's bounds and fires <see cref="Component.OnBoundsChanged"/>
-    /// if the bounds have changed after the initial mount.
+    /// if they have changed, or <see cref="Component.OnFirstBounds"/> if they are its first.
     /// </summary>
     internal void UpdateBounds(Rect newBounds)
     {
@@ -268,7 +268,11 @@ internal sealed class ComponentHost
         component.SetBounds(newBounds);
         component.OnLayoutBoundsUpdated(newBounds);
 
-        if (!isFirstBounds)
+        if (isFirstBounds)
+        {
+            component.InvokeOnFirstBounds(newBounds);
+        }
+        else
         {
             component.InvokeOnBoundsChanged(previous, newBounds);
         }

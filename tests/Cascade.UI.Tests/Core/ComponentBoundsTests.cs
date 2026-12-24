@@ -79,6 +79,44 @@ public class ComponentBoundsTests
         await Assert.That(probe.Changes[0].Current.Width).IsEqualTo(640f);
     }
 
+    /// <summary>Begins wide, and says so when it learns that it has little room.</summary>
+    private sealed class Adapting : Component
+    {
+        private bool isNarrow;
+
+        public List<Rect> First { get; } = [];
+
+        public bool WasRenderedNarrow { get; private set; }
+
+        protected override Node Render()
+        {
+            WasRenderedNarrow = isNarrow;
+            return new Column(children: []);
+        }
+
+        protected override void OnFirstBounds(Rect bounds)
+        {
+            First.Add(bounds);
+            isNarrow = bounds.Width < 500;
+            Invalidate();
+        }
+    }
+
+    [Test]
+    public async Task TheFirstBounds_AreToldOnce_AndTheComponentCanAdaptToThem()
+    {
+        var adapting = new Adapting();
+        content = () => new Row(children: [adapting.Expand()]);
+
+        using var frame = new Frame(400, 300);
+        frame.Resize(400, 310);
+        frame.Resize(450, 310);
+
+        await Assert.That(adapting.First.Count).IsEqualTo(1);
+        await Assert.That(adapting.First[0].Width).IsEqualTo(400f);
+        await Assert.That(adapting.WasRenderedNarrow).IsTrue();
+    }
+
     [Test]
     public async Task AContainerQuery_BuildsForItsLaidOutSize_AndAgainAfterAResize()
     {

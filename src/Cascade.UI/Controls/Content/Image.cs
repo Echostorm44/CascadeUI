@@ -200,6 +200,28 @@ public sealed class Image : Node, IPumpedNode
         }
     }
 
+    /// <summary>Whether <paramref name="other"/> is the same picture from the same place, so that nothing changes when one takes the other's.</summary>
+    internal bool ShowsSameAs(Image other)
+    {
+        if (Source is not null || other.Source is not null)
+        {
+            return ReferenceEquals(Source, other.Source);
+        }
+        if (Data is { } data)
+        {
+            return other.Data is { } others && data.Equals(others);
+        }
+        if (cacheKey is null)
+        {
+            PrepareLoad();
+        }
+        if (other.cacheKey is null)
+        {
+            other.PrepareLoad();
+        }
+        return cacheKey is not null && cacheKey == other.cacheKey;
+    }
+
     /// <summary>The decode options this image asks for.</summary>
     internal Imaging.ImageDecodeOptions DecodeOptions
     {

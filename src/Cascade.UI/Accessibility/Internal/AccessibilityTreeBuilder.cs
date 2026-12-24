@@ -516,7 +516,7 @@ internal static class AccessibilityTreeBuilder
             Label => AccessibleRole.Text,
             Image image when image.LayoutData.A11yLabel is { Length: > 0 } => AccessibleRole.Image,
             IconView view when view.LayoutData.A11yLabel is { Length: > 0 } => AccessibleRole.Image,
-            Image or IconView => AccessibleRole.Presentation,
+            Image or IconView or Backdrop => AccessibleRole.Presentation,
             _ => AccessibleRole.None,
         };
     }

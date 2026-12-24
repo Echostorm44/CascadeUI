@@ -769,6 +769,10 @@ internal sealed partial class NodePainter
                 PaintImage(img, bounds);
                 break;
 
+            case Backdrop backdrop:
+                PaintBackdrop(backdrop, bounds);
+                break;
+
             case Spinner spinner:
                 PaintSpinner(spinner, bounds);
                 break;
@@ -1128,6 +1132,11 @@ internal sealed partial class NodePainter
     private static bool HasContinuousAnimationInSubtree(Node root)
     {
         if (root is Spinner)
+        {
+            return true;
+        }
+
+        if (root is Backdrop backdrop && (backdrop.IsFading || backdrop.NextMove(0) != 0))
         {
             return true;
         }
@@ -6295,6 +6304,38 @@ internal sealed partial class NodePainter
     }
 
     // ── Image ──────────────────────────────────────────────────────────
+
+    private void PaintBackdrop(Backdrop backdrop, Rect bounds)
+    {
+        long now = Stopwatch.GetTimestamp();
+        bool reducedMotion = ControlStateAnimator.ReducedMotion;
+        (Backdrop.Layer leaving, Backdrop.Layer shown) = backdrop.LayersAt(now, bounds, reducedMotion);
+        float opacity = backdrop.LayoutData.Opacity;
+        using (ctx.PushClip(bounds))
+        {
+            if (leaving is { Source: { } old, Opacity: > 0f })
+            {
+                ctx.DrawImage(old, leaving.Place, leaving.Opacity * opacity);
+            }
+            if (shown is { Source: { } picture, Opacity: > 0f })
+            {
+                ctx.DrawImage(picture, shown.Place, shown.Opacity * opacity);
+            }
+        }
+        if (backdrop.ShadeColor is { } shade)
+        {
+            ctx.DrawRect(bounds, shade);
+        }
+
+        if (backdrop.IsFading)
+        {
+            ControlStateAnimator.SignalActiveTransition();
+        }
+        else if (!reducedMotion && backdrop.NextMove(now) is > 0 and var due)
+        {
+            RequestRepaintAt(due);
+        }
+    }
 
     private void PaintImage(Image img, Rect bounds)
     {

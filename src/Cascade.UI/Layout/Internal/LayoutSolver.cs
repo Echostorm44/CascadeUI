@@ -414,6 +414,10 @@ internal static class LayoutSolver
             PasswordInput pwd => MeasurePasswordInput(pwd, constraints),
 
             Image img => MeasureImage(img, constraints),
+            // It takes whatever space there is, and asks for none.
+            Backdrop => new Size(
+                constraints.ConstrainWidth(float.IsFinite(constraints.MaxWidth) ? constraints.MaxWidth : 0f),
+                constraints.ConstrainHeight(float.IsFinite(constraints.MaxHeight) ? constraints.MaxHeight : 0f)),
 
             SplitView sv => MeasureSplitView(sv, constraints),
 

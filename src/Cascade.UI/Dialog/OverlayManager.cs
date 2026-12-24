@@ -51,6 +51,13 @@ internal sealed class OverlayManager
     /// <summary>Dragging a sheet down by this fraction of its height (or flinging it) dismisses it.</summary>
     internal const float SheetDismissFraction = 0.3f;
 
+    /// <summary>How far from an edge the pointer may be to take hold of it, inside the panel and outside.</summary>
+    private const float EdgeReachInside = 6f;
+    private const float EdgeReachOutside = 4f;
+
+    /// <summary>How far from a corner it is both edges.</summary>
+    internal const float CornerReach = 16f;
+
     private readonly List<OverlayEntry> entries = [];
     private readonly RenderScheduler scheduler;
     private readonly InputDispatcher input;
@@ -311,6 +318,15 @@ internal sealed class OverlayManager
             else if (entry.AnchorPoint is { } point)
             {
                 anchorRect = new Rect(point.X, point.Y, 0f, 0f);
+            }
+
+            if (entry.DraggedBounds is { } dragged)
+            {
+                var kept = Snap(KeepInWindow(dragged, viewport), scale);
+                LayoutSolver.Measure(tree, LayoutConstraints.Tight(new Size(kept.Width, kept.Height)));
+                tree.LayoutData.Bounds = kept;
+                entry.PanelBounds = kept;
+                continue;
             }
 
             var size = MeasurePanel(entry, tree, viewport);
@@ -604,6 +620,78 @@ internal sealed class OverlayManager
         return snapped;
     }
 
+    /// <summary>What the pointer takes hold of at <paramref name="point"/>: an edge of the panel, two at a corner, or none.</summary>
+    internal static PanelEdges EdgesAt(OverlayEntry entry, Point point)
+    {
+        var panel = entry.PanelBounds;
+        if (!entry.IsResizable || !entry.IsLaidOut || entry.IsClosing
+            || point.X < panel.X - EdgeReachOutside || point.X > panel.Right + EdgeReachOutside
+            || point.Y < panel.Y - EdgeReachOutside || point.Y > panel.Bottom + EdgeReachOutside)
+        {
+            return PanelEdges.None;
+        }
+
+        bool isAtEdge = point.X < panel.X + EdgeReachInside || point.X > panel.Right - EdgeReachInside
+            || point.Y < panel.Y + EdgeReachInside || point.Y > panel.Bottom - EdgeReachInside;
+        bool isInGrip = point.X > panel.Right - CornerReach && point.Y > panel.Bottom - CornerReach
+            && (panel.Right - point.X) + (panel.Bottom - point.Y) < CornerReach;
+        if (!isAtEdge && !isInGrip)
+        {
+            return PanelEdges.None;
+        }
+
+        // Along an edge the corners reach further than the edge is thick, or nobody would find them.
+        float across = Math.Min(CornerReach, panel.Width / 3f);
+        float down = Math.Min(CornerReach, panel.Height / 3f);
+        bool isAtSide = point.X < panel.X + EdgeReachInside || point.X > panel.Right - EdgeReachInside;
+        bool isAtEnd = point.Y < panel.Y + EdgeReachInside || point.Y > panel.Bottom - EdgeReachInside;
+        var edges = PanelEdges.None;
+        edges |= point.X < panel.X + (isAtEnd ? across : EdgeReachInside) ? PanelEdges.Left : PanelEdges.None;
+        edges |= point.X > panel.Right - (isAtEnd || isInGrip ? across : EdgeReachInside) ? PanelEdges.Right : PanelEdges.None;
+        edges |= point.Y < panel.Y + (isAtSide ? down : EdgeReachInside) ? PanelEdges.Top : PanelEdges.None;
+        edges |= point.Y > panel.Bottom - (isAtSide || isInGrip ? down : EdgeReachInside) ? PanelEdges.Bottom : PanelEdges.None;
+        return edges;
+    }
+
+    /// <summary>
+    /// <paramref name="from"/> with some of its edges moved, no further than to <paramref name="least"/> or to the window's
+    /// margin. The other edges stay where they are.
+    /// </summary>
+    internal static Rect MoveEdges(Rect from, PanelEdges edges, float byX, float byY, Size least, Size viewport)
+    {
+        (float left, float right) = Along(from.X, from.Right, edges.HasFlag(PanelEdges.Left), edges.HasFlag(PanelEdges.Right), byX, least.Width, viewport.Width);
+        (float top, float bottom) = Along(from.Y, from.Bottom, edges.HasFlag(PanelEdges.Top), edges.HasFlag(PanelEdges.Bottom), byY, least.Height, viewport.Height);
+        return new Rect(left, top, right - left, bottom - top);
+
+        static (float Start, float End) Along(float start, float end, bool movesStart, bool movesEnd, float by, float least, float room)
+        {
+            // One that is smaller already, as the window had no room, isn't made larger by being touched.
+            least = Math.Min(least, end - start);
+            if (movesStart)
+            {
+                start = Math.Min(Math.Max(start + by, Math.Min(start, DialogMargin)), end - least);
+            }
+            else if (movesEnd)
+            {
+                end = Math.Max(Math.Min(end + by, Math.Max(end, room - DialogMargin)), start + least);
+            }
+
+            return (start, end);
+        }
+    }
+
+    /// <summary>A panel as near as the window lets it be to where the user has put it.</summary>
+    private static Rect KeepInWindow(Rect wanted, Size viewport)
+    {
+        float width = Math.Min(wanted.Width, Math.Max(0f, viewport.Width - (2f * DialogMargin)));
+        float height = Math.Min(wanted.Height, Math.Max(0f, viewport.Height - (2f * DialogMargin)));
+        return new Rect(
+            Math.Max(DialogMargin, Math.Min(wanted.X, viewport.Width - DialogMargin - width)),
+            Math.Max(DialogMargin, Math.Min(wanted.Y, viewport.Height - DialogMargin - height)),
+            width,
+            height);
+    }
+
     /// <summary>
     /// Places a panel against <paramref name="anchor"/> (window-logical; a zero-size rect for a
     /// point) on <paramref name="preferred"/>, centered on the anchor along the other axis.
@@ -861,4 +949,15 @@ internal sealed class OverlayManager
 
         return false;
     }
+}
+
+/// <summary>Edges of a panel that move together.</summary>
+[Flags]
+internal enum PanelEdges
+{
+    None = 0,
+    Left = 1,
+    Top = 2,
+    Right = 4,
+    Bottom = 8,
 }

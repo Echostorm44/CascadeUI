@@ -719,6 +719,25 @@ public class DataGridTests
         await Assert.That(same).IsTrue();
     }
 
+    [Test]
+    [Arguments(500f, "50|250|200")]
+    [Arguments(1050f, "50|500|500")]
+    [Arguments(300f, "50|250|80")]
+    public async Task FillColumnsShareWhatTheMinimumsOfOthersLeave(float width, string expected)
+    {
+        IReadOnlyList<Row> rows = [];
+        var grid = new DataGrid<Row>(new Bindable<IReadOnlyList<Row>>(rows, _ => { }),
+        [
+            DataGridColumn<Row>.Computed("A", row => "").Width(50f),
+            DataGridColumn<Row>.Computed("B", row => "").Width(DataColumnWidth.Fill).MinWidth(250f),
+            DataGridColumn<Row>.Computed("C", row => "").Width(DataColumnWidth.Fill),
+        ]).HorizontalScroll();
+
+        float[] widths = TabularRowGeometry.ScaledColumnWidths(grid, width);
+
+        await Assert.That(string.Join('|', widths)).IsEqualTo(expected);
+    }
+
     // ── Supporting types ────────────────────────────────────────────
 
     [Test]

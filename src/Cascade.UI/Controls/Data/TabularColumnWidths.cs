@@ -95,52 +95,57 @@ internal static class TabularColumnWidths
             return Clamp(measured, sizing);
         }
 
-        // Fill column: take an equal share of whatever the sized columns left behind.
-        float sizedTotal = 0f;
-        int fillCount = 0;
-        int columnCount = node.ColumnCount;
+        // Fill column: an equal share of whatever the others left behind.
+        return Clamp(FillShare(node, availableWidth), sizing);
+    }
 
-        for (int c = 0; c < columnCount; c++)
+    /// <summary>
+    /// What each fill column gets. One whose <c>MinWidth</c> is more than that has its minimum, and the
+    /// others share what is left then, so that together they are no wider than there is room for.
+    /// </summary>
+    private static float FillShare(ITabularDataNode node, float availableWidth)
+    {
+        float smallest = node.ScrollsSideways ? SmallestScrolledFill : 0f;
+        float share = float.MaxValue;
+        while (true)
         {
-            ColumnSizing other = node.GetColumnSizing(c);
-            if (!other.Visible)
+            float taken = 0f;
+            int sharing = 0;
+            for (int c = 0; c < node.ColumnCount; c++)
             {
-                continue;
+                ColumnSizing sizing = node.GetColumnSizing(c);
+                if (!sizing.Visible)
+                {
+                    continue;
+                }
+
+                if ((sizing.Override ?? sizing.Fixed ?? (sizing.Auto ? sizing.Measured : null)) is { } own)
+                {
+                    taken += Clamp(own, sizing);
+                }
+                else if (sizing.Min is { } min && min > share)
+                {
+                    taken += min;
+                }
+                else
+                {
+                    sharing++;
+                }
             }
 
-            if (other.Override is { } otherDragged)
-            {
-                sizedTotal += Clamp(otherDragged, other);
-            }
-            else if (other.Fixed is { } otherFixed)
-            {
-                sizedTotal += Clamp(otherFixed, other);
-            }
-            else if (other is { Auto: true, Measured: { } otherMeasured })
-            {
-                sizedTotal += Clamp(otherMeasured, other);
-            }
-            else
-            {
-                fillCount++;
-            }
-        }
-
-        float remaining = availableWidth - sizedTotal;
-        if (float.IsNaN(remaining) || remaining < 0f)
-        {
-            // The sized columns already overflow. Fill columns collapse rather than going
+            // The sized columns may overflow already. Fill columns collapse then rather than going
             // negative and dragging the whole row layout with them.
-            remaining = 0f;
-        }
+            float remaining = availableWidth - taken;
+            float next = sharing > 0 && remaining > 0f ? remaining / sharing : 0f;
+            next = Math.Max(next, smallest);
+            // The share only gets smaller, and at most once for each column that then has its minimum.
+            if (sharing == 0 || next >= share)
+            {
+                return Math.Min(next, share);
+            }
 
-        float share = fillCount > 0 ? remaining / fillCount : 0f;
-        if (node.ScrollsSideways)
-        {
-            share = Math.Max(share, SmallestScrolledFill);
+            share = next;
         }
-
-        return Clamp(share, sizing);
     }
 
     /// <summary>

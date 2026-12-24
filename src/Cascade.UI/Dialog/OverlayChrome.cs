@@ -20,9 +20,19 @@ internal sealed class OverlayChrome : Component
         OverlayEntry = entry;
     }
 
+    /// <summary>The panel has got a height of its own, which the content is to fill.</summary>
+    internal void NotifyFillsHeight()
+    {
+        Invalidate();
+    }
+
     protected override Node Render()
     {
         var dialog = ThemeSwitcher.Current.Dialog;
+        if (entry.FillsHeight)
+        {
+            entry.Content.Grow(1f);
+        }
 
         // A content-sized panel hugs its content; a fixed-width one (and a sheet) stretches it
         // to the panel width. A stretching column under loose constraints would grow to the
@@ -56,6 +66,7 @@ internal sealed class OverlayChrome : Component
     private static bool StretchesContent(OverlayEntry entry)
     {
         return entry.Kind == OverlayKind.Sheet
+            || entry.FillsHeight
             || (entry.Kind == OverlayKind.Dialog && entry.Size.Kind != DialogSizeKind.Auto);
     }
 }

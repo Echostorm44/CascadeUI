@@ -18,6 +18,7 @@ internal sealed partial class NodePainter
     private const float SheetHandleWidth = 36f;
     private const float SheetHandleHeight = 5f;
     private const float SheetHandleTop = 8f;
+    private const float GripInset = 5f;
 
     /// <summary>The overlays to paint this frame (the window dispatcher's), or null.</summary>
     internal OverlayManager? Overlays { get; set; }
@@ -187,12 +188,30 @@ internal sealed partial class NodePainter
             {
                 PaintRecursive(tree);
             }
+
+            if (entry.IsResizable)
+            {
+                PaintGrip(panel);
+            }
         }
         finally
         {
             opacityScope.Dispose();
             scaleScope.Dispose();
             translateScope.Dispose();
+        }
+    }
+
+    /// <summary>Two slanted lines in the lower right corner, for there is no frame that says a dialog can be made larger.</summary>
+    private void PaintGrip(Rect panel)
+    {
+        var stroke = new Stroke(theme.Colors.TextMuted.ScaleAlpha(0.6f), 1f);
+        foreach (float length in (ReadOnlySpan<float>)[4f, 8f])
+        {
+            ctx.DrawLine(
+                new Point(panel.Right - GripInset - length, panel.Bottom - GripInset),
+                new Point(panel.Right - GripInset, panel.Bottom - GripInset - length),
+                stroke);
         }
     }
 

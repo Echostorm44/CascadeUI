@@ -9,6 +9,19 @@ public class DialogOptions
     /// <summary>Dialog width sizing. Default: <see cref="DialogSize.Auto"/>.</summary>
     public DialogSize Size { get; init; } = DialogSize.Auto;
 
+    /// <summary>
+    /// Whether the user can drag the dialog's edges and corners. It opens at <see cref="Size"/>; from then on, and from
+    /// the beginning where that has a height, its content fills it: give <c>.Grow(1)</c> to the part that takes the room,
+    /// a list say. Not for sheets, or for a dialog that fills the window. Default: false.
+    /// </summary>
+    public bool Resizable { get; init; }
+
+    /// <summary>The least a <see cref="Resizable"/> dialog can be made, as long as the window has room for it. Default: 320 × 200.</summary>
+    public Size MinSize { get; init; } = new(320f, 200f);
+
+    /// <summary>Told the size of a <see cref="Resizable"/> dialog each time the user lets go of an edge, to open it so the next time.</summary>
+    public Action<Size>? OnResized { get; init; }
+
     /// <summary>Where the dialog appears. Default: <see cref="DialogPosition.Center"/>.</summary>
     public DialogPosition Position { get; init; } = DialogPosition.Center;
 

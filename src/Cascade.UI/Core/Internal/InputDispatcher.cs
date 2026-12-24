@@ -6931,10 +6931,15 @@ internal sealed partial class InputDispatcher
             desiredCursor = 3;
         }
 
-        if (desiredCursor != currentCursorKind)
+        ShowCursor(desiredCursor);
+    }
+
+    private void ShowCursor(int kind)
+    {
+        if (kind != currentCursorKind)
         {
-            currentCursorKind = desiredCursor;
-            RequestCursorChange?.Invoke(desiredCursor);
+            currentCursorKind = kind;
+            RequestCursorChange?.Invoke(kind);
         }
     }
 

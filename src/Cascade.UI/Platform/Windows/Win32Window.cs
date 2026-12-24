@@ -36,6 +36,8 @@ internal sealed class Win32Window : IDisposable
     private int cursorOverride;
     private nint cursorArrow;
     private nint cursorSizeWE;
+    private nint cursorSizeNWSE;
+    private nint cursorSizeNESW;
     private nint cursorSizeNS;
     private nint cursorIBeam;
     private nint cursorHand;
@@ -312,6 +314,8 @@ internal sealed class Win32Window : IDisposable
             2 => cursorSizeNS != 0 ? cursorSizeNS : (cursorSizeNS = Win32.LoadCursorW(0, Win32.IDC_SIZENS)),
             3 => cursorIBeam != 0 ? cursorIBeam : (cursorIBeam = Win32.LoadCursorW(0, Win32.IDC_IBEAM)),
             4 => cursorHand != 0 ? cursorHand : (cursorHand = Win32.LoadCursorW(0, Win32.IDC_HAND)),
+            6 => cursorSizeNWSE != 0 ? cursorSizeNWSE : (cursorSizeNWSE = Win32.LoadCursorW(0, Win32.IDC_SIZENWSE)),
+            7 => cursorSizeNESW != 0 ? cursorSizeNESW : (cursorSizeNESW = Win32.LoadCursorW(0, Win32.IDC_SIZENESW)),
             5 => cursorCross != 0 ? cursorCross : (cursorCross = Win32.LoadCursorW(0, Win32.IDC_CROSS)),
             _ => cursorArrow != 0 ? cursorArrow : (cursorArrow = Win32.LoadCursorW(0, Win32.IDC_ARROW))
         };

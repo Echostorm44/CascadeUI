@@ -92,6 +92,13 @@ internal sealed class OverlayEntry
 
     internal DialogSize Size { get; init; } = DialogSize.Auto;
 
+    /// <summary>The user can drag its edges and corners.</summary>
+    internal bool IsResizable { get; init; }
+
+    internal Size MinSize { get; init; }
+
+    internal Action<Size>? OnResized { get; init; }
+
     internal DialogPositionKind Position { get; init; } = DialogPositionKind.Center;
 
     /// <summary>The node a popover or anchored dialog sits against (kept current across re-renders).</summary>
@@ -137,6 +144,12 @@ internal sealed class OverlayEntry
 
     /// <summary>The panel, window-logical, at its resting position (before any animation transform).</summary>
     internal Rect PanelBounds { get; set; }
+
+    /// <summary>Where the user dragged the panel's edges to, whatever the window has room for now; null until they did.</summary>
+    internal Rect? DraggedBounds { get; set; }
+
+    /// <summary>Its content fills it in height too, for the height doesn't come from the content.</summary>
+    internal bool FillsHeight => IsResizable && (DraggedBounds is not null || Size.Height is not null);
 
     /// <summary>The side a popover ended up on after flipping.</summary>
     internal PopoverSide ResolvedSide { get; set; } = PopoverSide.Bottom;

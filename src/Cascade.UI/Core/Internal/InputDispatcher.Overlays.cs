@@ -79,6 +79,8 @@ internal sealed partial class InputDispatcher
             sheet.DragOffset.SnapTo(0f);
         }
 
+        EndResize();
+
         overlayPointerCapture = null;
         Overlays?.DismissPopovers();
     }
@@ -93,10 +95,17 @@ internal sealed partial class InputDispatcher
         {
             overlayPointerCapture = null;
             draggingSheet = null;
+            resizing = null;
             return false;
         }
 
         var point = new Point(evt.X, evt.Y);
+
+        if (resizing is not null)
+        {
+            HandleResize(overlays, evt, point);
+            return true;
+        }
 
         if (draggingSheet is { } sheet)
         {
@@ -163,6 +172,22 @@ internal sealed partial class InputDispatcher
                 }
 
                 continue;
+            }
+
+            if (OverlayManager.EdgesAt(entry, point) is not PanelEdges.None and var edges)
+            {
+                if (evt.Type == NativeMouseEventType.MouseMove)
+                {
+                    ShowCursor(CursorOf(edges));
+                    return true;
+                }
+
+                if (evt is { Type: NativeMouseEventType.MouseDown, Button: NativeMouseButton.Left })
+                {
+                    ResetPressState();
+                    resizing = new PanelResize(entry, edges, point, entry.PanelBounds);
+                    return true;
+                }
             }
 
             if (entry.PanelBounds.Contains(point))
@@ -299,6 +324,64 @@ internal sealed partial class InputDispatcher
             rootNode = savedRoot;
             overlays.DispatchingEntry = savedEntry;
         }
+    }
+
+    // ── Resizing a dialog ─────────────────────────────────────────────
+
+    /// <summary>A dialog whose edge is being dragged, or null.</summary>
+    private PanelResize? resizing;
+
+    private sealed record PanelResize(OverlayEntry Entry, PanelEdges Edges, Point From, Rect Panel);
+
+    private void HandleResize(OverlayManager overlays, NativeMouseEvent evt, Point point)
+    {
+        var (entry, edges, from, panel) = resizing!;
+        if (entry.IsClosing || evt.Type == NativeMouseEventType.MouseUp)
+        {
+            EndResize();
+            return;
+        }
+
+        if (evt.Type != NativeMouseEventType.MouseMove || (point == from && entry.DraggedBounds is null))
+        {
+            return;
+        }
+
+        bool filled = entry.FillsHeight;
+        entry.DraggedBounds = OverlayManager.MoveEdges(panel, edges, point.X - from.X, point.Y - from.Y, entry.MinSize, overlays.Viewport);
+        if (!filled)
+        {
+            entry.Chrome.NotifyFillsHeight();
+        }
+
+        RequestRepaint?.Invoke();
+    }
+
+    /// <summary>The edge is let go: the panel stays as it is, and whoever opened it is told how large that is.</summary>
+    private void EndResize()
+    {
+        if (resizing is not { Entry: var entry, Panel: var before })
+        {
+            return;
+        }
+
+        resizing = null;
+        ShowCursor(0);
+        if (!entry.IsClosing && entry.DraggedBounds is { } now && (now.Width != before.Width || now.Height != before.Height))
+        {
+            entry.OnResized?.Invoke(new Size(now.Width, now.Height));
+        }
+    }
+
+    private static int CursorOf(PanelEdges edges)
+    {
+        return edges switch
+        {
+            PanelEdges.Left or PanelEdges.Right => 1,
+            PanelEdges.Top or PanelEdges.Bottom => 2,
+            PanelEdges.Left | PanelEdges.Top or PanelEdges.Right | PanelEdges.Bottom => 6,
+            _ => 7,
+        };
     }
 
     // ── Bottom sheet drag ─────────────────────────────────────────────

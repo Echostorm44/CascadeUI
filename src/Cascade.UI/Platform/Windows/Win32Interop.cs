@@ -157,6 +157,8 @@ internal static partial class Win32
     // ── Cursor Constants ─────────────────────────────────────────────
 
     internal const int IDC_ARROW = 32512;
+    internal const int IDC_SIZENWSE = 32642;
+    internal const int IDC_SIZENESW = 32643;
     internal const int IDC_SIZEWE = 32644;
     internal const int IDC_IBEAM = 32513;
     internal const int IDC_HAND = 32649;

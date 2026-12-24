@@ -13596,7 +13596,7 @@ internal sealed partial class NodePainter
             return;
         }
 
-        // A single line is centred by its ink above, so it keeps its natural line box; several
+        // A single line is centred by what is seen of it, so it keeps its natural line box; several
         // lines take the requested line height, as they were measured.
         ctx.DrawText(text, x, y, effectiveFontSize, color,
             fontPath: fontPath,
@@ -13637,7 +13637,7 @@ internal sealed partial class NodePainter
 
     /// <summary>
     /// Places a text block in <paramref name="bounds"/> as <see cref="PaintText"/> draws it: one
-    /// line centred by its ink, several lines centred by their laid-out height, snapped to whole
+    /// line centred by the height of its capitals, several lines centred by their laid-out height, snapped to whole
     /// pixels. Shared with text selection, which must hit-test the text where it was drawn. Null
     /// when there is no room.
     /// </summary>
@@ -13682,17 +13682,14 @@ internal sealed partial class NodePainter
 
         if (singleLine)
         {
-            // Single-line text: centre the glyph *visual* box in the content box,
+            // Single-line text: centre what is seen of it in the content box,
             // not the font's line box. The line box reserves ascent/descent room
             // that most glyphs (digits, caps) don't fill, so line-box centring
             // leaves visible text sitting high or low with an asymmetric gap —
             // visibly off in badges/pills/chips/buttons, where the control's
             // symmetric padding then centres this (already off-centre) line box.
-            // Because a single line's ink height never exceeds the line height,
-            // visual centring never pushes the glyph past the box edges.
-            var visual = TextLayoutEngine.GetGlyphVisualBounds(text, fontSize, fontPath);
-            y = visual.HasValue
-                ? bounds.Y + bounds.Height / 2f - visual.Value.VisualCenterY
+            y = TextLayoutEngine.GetLineCenterY(text, fontSize, fontPath) is { } center
+                ? bounds.Y + bounds.Height / 2f - center
                 : bounds.Y + (bounds.Height - singleLineSize.Height) / 2f;
         }
         else
@@ -16379,8 +16376,7 @@ internal sealed partial class NodePainter
                     string lineText = text.Substring(lineStart, line.TextLength);
                     // Draw at the engine's line top (DrawText places the baseline at
                     // top + ascent, uniform for every line). PaintText is wrong here:
-                    // its single-line *visual centring* shifts each line by its own ink
-                    // box, so lines with tall ascenders/descenders crowd or spread and
+                    // it centres a line by what it holds, so lines of symbols would crowd or spread and
                     // the wrapped spacing looks ragged.
                     ctx.DrawText(lineText, contentLeft, textY, fontSize, textColor, fontPath: fontPath);
                 }

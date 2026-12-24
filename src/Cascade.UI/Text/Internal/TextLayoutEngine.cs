@@ -707,6 +707,27 @@ public static class TextLayoutEngine
     }
 
     /// <summary>
+    /// How far below the top of a line its optical middle is, for centring it in a box. Of words and
+    /// numbers that is the middle of a capital letter, whichever letters they have: centred by its own
+    /// ink, "plays" would sit higher than "tracks" beside it. Of a symbol it is the middle of its ink.
+    /// </summary>
+    internal static float? GetLineCenterY(string text, float fontSize, string fontPath)
+    {
+        bool isWords = false;
+        foreach (char character in text)
+        {
+            if (char.IsLetterOrDigit(character))
+            {
+                isWords = true;
+                break;
+            }
+        }
+        return isWords && GetOrCreateShaper(fontPath).HasGlyph('H')
+            ? GetGlyphVisualBounds("H", fontSize, fontPath)?.VisualCenterY
+            : GetGlyphVisualBounds(text, fontSize, fontPath)?.VisualCenterY;
+    }
+
+    /// <summary>
     /// Returns the FreeType-rasterized ink bounding box of a short text run, in
     /// the same shape and units as <see cref="GetGlyphVisualBounds"/>. Use this
     /// for pixel-perfect centering of single glyphs / initials, where the hinted

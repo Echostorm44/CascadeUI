@@ -137,6 +137,35 @@ public class ScrollViewBehaviourTests
     }
 
     [Test]
+    public async Task Space_IsTyped_IntoAFieldInTheView_AndDoesNotScrollIt()
+    {
+        string text = "";
+        string notes = "";
+        var sv = new ScrollView(new Column(children:
+        [
+            new TextInput(new Bindable<string>(text, value => text = value)).Height(40),
+            new TextArea(new Bindable<string>(notes, value => notes = value)).Height(80),
+            Rows(),
+        ]));
+        using var app = new RenderHarness(() => sv.Height(200).Width(200));
+        FocusManager.ClearFocus();
+        app.Frame();
+        foreach (float y in new[] { 20f, 80f })
+        {
+            app.Click(50, y);
+            foreach (char typed in "a b")
+            {
+                // As Windows sends it: the key, then its character as a message of its own.
+                app.Press(typed == ' ' ? Key.Space : Key.A);
+                app.Press(Key.None, character: typed);
+            }
+            Frames(app);
+        }
+        await Assert.That((text, notes, sv.OffsetY)).IsEqualTo(("a b", "a b", 0f));
+        FocusManager.ClearFocus();
+    }
+
+    [Test]
     public async Task Keyboard_PageDownAndEnd_Scroll_UnlessTurnedOff()
     {
         static async Task<float> After(Key key, bool enabled)

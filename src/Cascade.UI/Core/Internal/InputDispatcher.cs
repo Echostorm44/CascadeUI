@@ -7593,6 +7593,12 @@ internal sealed partial class InputDispatcher
             return false;
         }
 
+        // Where text is typed, Space is a character: scrolling by it would swallow it.
+        if (evt.Key == Key.Space && (IsCaretActive || FocusManager.FocusedElement is INumberInput))
+        {
+            return false;
+        }
+
         ScrollView? sv = null;
         if (FocusManager.FocusedElement is { } focused && TryGetAbsoluteBounds(focused, out var focusBounds))
         {

@@ -12,6 +12,9 @@ internal sealed class CanvasNode : Node
     internal Action<DrawContext, Size> OnDraw { get; }
     internal Action<float>? OnFrame { get; }
 
+    /// <summary>Which pointer to show at a point of the canvas: 0 is the arrow, 1 sideways and 2 up-and-down arrows.</summary>
+    internal Func<Point, int>? CursorAt { get; init; }
+
     internal CanvasNode(Size size, Action<DrawContext, Size> onDraw, Action<float>? onFrame)
     {
         RequestedSize = size;

@@ -40,6 +40,28 @@ public class PointerGestureDispatchTests
     }
 
     [Test]
+    public async Task DoubleTap_IsCalledForASecondClickOnTheSameNode_AndNotForADragOrTheRightButton()
+    {
+        int taps = 0, doubleTaps = 0;
+        var (root, _) = NestedSurface(new Column(children: []).OnTap(() => taps++).OnDoubleTap(() => doubleTaps++));
+        dispatcher.SetRoot(root);
+
+        void Click(int count, float letGoX = 200, NativeMouseButton button = NativeMouseButton.Left)
+        {
+            dispatcher.HandleMouseEvent(new NativeMouseEvent { X = 200, Y = 200, Type = NativeMouseEventType.MouseDown, Button = button, ClickCount = count });
+            dispatcher.HandleMouseEvent(new NativeMouseEvent { X = letGoX, Y = 200, Type = NativeMouseEventType.MouseUp, Button = button, ClickCount = 1 });
+        }
+
+        Click(1);
+        await Assert.That((taps, doubleTaps)).IsEqualTo((1, 0));
+        Click(2);
+        await Assert.That((taps, doubleTaps)).IsEqualTo((2, 1));
+        Click(2, button: NativeMouseButton.Right);
+        Click(2, letGoX: 790);
+        await Assert.That((taps, doubleTaps)).IsEqualTo((2, 1));
+    }
+
+    [Test]
     public async Task Drag_PanDeltas_AreTheDistanceBetweenMoves()
     {
         var deltas = new List<Point>();

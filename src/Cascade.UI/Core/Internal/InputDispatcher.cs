@@ -2826,6 +2826,11 @@ internal sealed partial class InputDispatcher
         if (hitNode is not null && (sameNode || tapWithoutMove) && evt.Button == NativeMouseButton.Left)
         {
             InvokeTap(hitNode);
+            if (lastMouseClickCount == 2 && hitNode.LayoutData.GestureData?.DoubleTap is { } doubleTap)
+            {
+                doubleTap();
+                RequestRepaint?.Invoke();
+            }
 
             // Mark ScrollView layers dirty when interactive controls are tapped.
             // Controls with animations (hover, press, value changes) will trigger
@@ -6890,6 +6895,10 @@ internal sealed partial class InputDispatcher
         else if (hitNode is ITabularDataNode tdn && IsOverResizableColumnBorder(tdn, x, y))
         {
             desiredCursor = 1;
+        }
+        else if (hitNode is CanvasNode { CursorAt: { } cursorAt } && rootNode is not null && HitTester.TryGetAbsoluteBounds(rootNode, hitNode, out var canvasBounds))
+        {
+            desiredCursor = cursorAt(new Point(x - canvasBounds.X, y - canvasBounds.Y));
         }
         else if (hitNode is SplitView sv)
         {

@@ -60,7 +60,10 @@ public static class GestureExtensions
         return node;
     }
 
-    /// <summary>Registers a double-tap (double-click) handler.</summary>
+    /// <summary>
+    /// Registers a double-tap (double-click) handler, called when the second click is let go. An <c>OnTap</c> handler
+    /// hears both clicks as well.
+    /// </summary>
     public static T OnDoubleTap<T>(this T node, Action handler) where T : Node
     {
         ArgumentNullException.ThrowIfNull(node);

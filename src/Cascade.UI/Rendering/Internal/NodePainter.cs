@@ -16615,8 +16615,12 @@ internal sealed partial class NodePainter
         float iconSize = 18f;
         float iconGap = 8f;
 
-        // Compute toast layout for each entry (bottom-right, stacking upward)
-        float cursorY = viewportH - tt.Margin;
+        // Each position has a stack of its own, the newest nearest its edge.
+        Rect area = new(tt.Margin + Toast.KeepClear.Left, tt.Margin + Toast.KeepClear.Top,
+            viewportW - Toast.KeepClear.Left - Toast.KeepClear.Right - (2 * tt.Margin),
+            viewportH - Toast.KeepClear.Top - Toast.KeepClear.Bottom - (2 * tt.Margin));
+        Span<float> taken = stackalloc float[ToastPositionCount];
+        taken.Clear();
 
         for (int i = toasts.Count - 1; i >= 0; i--)
         {
@@ -16669,17 +16673,26 @@ internal sealed partial class NodePainter
             float toastHeight = tt.Padding.Top + textHeight + actionHeight + tt.Padding.Bottom;
             toastHeight = Math.Max(toastHeight, 44f);
 
-            float toastX = viewportW - tt.Margin - tt.Width;
-            float toastY = cursorY - toastHeight;
+            ref float stack = ref taken[(int)opts.Position];
+            bool isAtTop = opts.Position is ToastPosition.TopLeft or ToastPosition.TopCenter or ToastPosition.TopRight;
+            float toastX = opts.Position switch
+            {
+                ToastPosition.TopLeft or ToastPosition.BottomLeft => area.X,
+                ToastPosition.TopCenter or ToastPosition.BottomCenter => area.X + ((area.Width - tt.Width) / 2),
+                _ => area.Right - tt.Width,
+            };
+            float toastY = isAtTop ? area.Y + stack : area.Bottom - stack - toastHeight;
             var toastBounds = new Rect(toastX, toastY, tt.Width, toastHeight);
 
-            // Don't paint toasts that overflow above the viewport
-            if (toastY < 0)
+            // Don't paint toasts that no longer fit, nor older ones beyond them
+            if (stack + toastHeight > area.Height && stack > 0)
             {
-                break;
+                stack = float.PositiveInfinity;
+                continue;
             }
+            stack += toastHeight + tt.Gap;
 
-            // Entrance animation: slide in from right with fade
+            // Entrance animation: slide in from the nearest edge with fade
             bool toastReducedMotion = ControlStateAnimator.ReducedMotion;
             float entranceT = 1f;
             if (!toastReducedMotion)
@@ -16695,8 +16708,14 @@ internal sealed partial class NodePainter
             ScopeGuard toastFadeScope = default;
             if (entranceT < 0.999f)
             {
-                float slideX = (1f - entranceT) * (tt.Width + tt.Margin);
-                toastSlideScope = ctx.PushTranslate(slideX, 0);
+                float left = 1f - entranceT;
+                toastSlideScope = opts.Position switch
+                {
+                    ToastPosition.TopLeft or ToastPosition.BottomLeft => ctx.PushTranslate(-left * (tt.Width + tt.Margin), 0),
+                    ToastPosition.TopCenter => ctx.PushTranslate(0, -left * (toastHeight + tt.Margin)),
+                    ToastPosition.BottomCenter => ctx.PushTranslate(0, left * (toastHeight + tt.Margin)),
+                    _ => ctx.PushTranslate(left * (tt.Width + tt.Margin), 0),
+                };
                 toastFadeScope = ctx.PushOpacity(entranceT);
                 ControlStateAnimator.SignalActiveTransition();
             }
@@ -16783,10 +16802,10 @@ internal sealed partial class NodePainter
 
             toastFadeScope.Dispose();
             toastSlideScope.Dispose();
-
-            cursorY = toastY - tt.Gap;
         }
     }
+
+    private const int ToastPositionCount = 6;
 
     private static readonly Dictionary<int, long> qrFirstPaintTick = new();
 

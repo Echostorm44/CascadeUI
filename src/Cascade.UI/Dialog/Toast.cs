@@ -14,6 +14,22 @@ public static class Toast
     internal static IReadOnlyList<ToastEntry> ActiveToasts => activeToasts;
 
     /// <summary>
+    /// How much at each edge of the window toasts keep clear of, beside their usual margin, so that they
+    /// don't cover what is always there: a status bar, or the buttons of a player. Nothing by default.
+    /// </summary>
+    public static EdgeInsets KeepClear
+    {
+        get => keepClear;
+        set
+        {
+            keepClear = value;
+            RequestFrame();
+        }
+    }
+
+    private static EdgeInsets keepClear;
+
+    /// <summary>
     /// Hit-test bounds for each active toast, updated by the painter each frame.
     /// Each entry maps a toast ID to its screen rect and optional action button rect.
     /// </summary>

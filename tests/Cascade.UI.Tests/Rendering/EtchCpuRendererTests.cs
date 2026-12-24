@@ -49,6 +49,33 @@ public class EtchCpuRendererTests
     }
 
     [Test]
+    public async Task AnImageRewrittenInPlace_IsDrawnAgain_AndOnlyThen()
+    {
+        using var provider = new EtchBackendProvider();
+        using var renderer = new EtchCpuRenderer();
+        provider.BeginFrame(Size, Size);
+        byte[] pixels = new byte[4 * 4 * 4];
+        ulong image = provider.Backend.UploadImage(pixels, 4, 4);
+        for (int frame = 0; frame < 600; frame++)
+        {
+            byte shade = (byte)(frame * 37);
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (shade, shade, shade, 255);
+            }
+            provider.Backend.MarkImageChanged(image);
+            Record(provider, ColorValue.FromRgba(0, 0, 1), image);
+            renderer.Render(provider.MainRecording, Parameters, Size, Size, null, null);
+            byte[] shown = renderer.CaptureFrame()!.Pixels;
+            await Assert.That(shown[((30 * Size) + 30) * 4]).IsEqualTo(shade);
+        }
+
+        Record(provider, ColorValue.FromRgba(0, 0, 1), image);
+        renderer.Render(provider.MainRecording, Parameters, Size, Size, null, null);
+        await Assert.That(renderer.LastDamagedPixels).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task CaptureOnAnotherThread_SeesWholeFramesOnly()
     {
         // Every frame repaints everything in one colour (red, then blue, ...): a capture taken

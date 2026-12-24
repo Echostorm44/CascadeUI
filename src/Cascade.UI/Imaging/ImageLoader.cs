@@ -103,7 +103,7 @@ internal static class ImageLoader
     }
 
     // Decoding is processor work: enough at once to fill a screen quickly, not enough to stall the app.
-    private static readonly int MaxAtOnce = Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
+    internal static readonly int MaxAtOnce = Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
 
     private static readonly Lock Gate = new();
     private static readonly Dictionary<string, Entry> Entries = new(StringComparer.Ordinal);

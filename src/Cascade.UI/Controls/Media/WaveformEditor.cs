@@ -406,6 +406,8 @@ public sealed class WaveformEditor : Component
         const float GripWidth = 9, GripHeight = 26;
         bool isActive = isFocused && isEndActive == isEnd;
         var grip = new Rect(isEnd ? x - GripWidth : x, (height - GripHeight) / 2, GripWidth, GripHeight);
+        // A rim in the colour of what is behind it, as the waveform has the grip's own.
+        context.DrawRect(new Rect(grip.X - 2, grip.Y - 2, grip.Width + 4, grip.Height + 4), colors.Surface, radius: 5);
         context.DrawRect(grip, isActive ? colors.Background : colors.Primary, new Stroke(colors.Primary, 2), radius: 3);
         ColorValue mark = isActive ? colors.Primary : colors.Background;
         float line = grip.X + (GripWidth / 2);

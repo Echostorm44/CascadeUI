@@ -99,6 +99,7 @@ internal sealed partial class EtchCpuRenderer : IDisposable
         _builder.Replay(main);
         _builder.End();
         _drawList.Parameters = parameters;
+        TellChangedImagesApart();
         if (glyphRecords is not null)
         {
             GlyphProvenance.Report(_placedGlyphs, _drawList, glyphRecords, layerCompositeIndex);
@@ -126,6 +127,22 @@ internal sealed partial class EtchCpuRenderer : IDisposable
         }
         LastDamagedPixels = pixels;
         LastRenderMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
+    /// <summary>
+    /// The composer renders a tile again when its draws differ from the last frame's, and an image whose
+    /// pixels were rewritten in place (<see cref="ImageSource.Update"/>) is drawn just as before. So its
+    /// opacity steps down by one float per version, at most 0.002 %: too little to change any pixel.
+    /// </summary>
+    private void TellChangedImagesApart()
+    {
+        foreach (ref ImageInstance instance in CollectionsMarshal.AsSpan(_drawList.OrderedImages))
+        {
+            if (instance.Opacity > 0f && _drawList.Images.TryGetValue(instance.Handle, out var image) && image.Version > 0)
+            {
+                instance.Opacity = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(instance.Opacity) - (image.Version & 0xFF));
+            }
+        }
     }
 
     /// <summary>Copies the whole last frame to the window with GDI (WM_PAINT). False when GDI failed.</summary>

@@ -200,7 +200,8 @@ public class ImageCacheTests
         });
         using var app = new RenderHarness(() => covers);
         app.Frame();
-        await WaitFor(() => !started.IsEmpty);
+        // As many as are loaded at once: a slow machine starts them one after another.
+        await WaitFor(() => started.Count == ImageLoader.MaxAtOnce);
         int[] first = [.. started.Keys];
 
         app.Wheel(100f, 100f, -200f);

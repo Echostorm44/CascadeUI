@@ -9226,19 +9226,14 @@ internal sealed partial class NodePainter
         var tt = theme.Tooltip;
         float fontSize = tt.TextStyle.Size;
 
-        // Measure actual text width for accurate tooltip sizing
-        var textSize = ctx.MeasureText(text, fontSize);
-        float textWidth = textSize.Width;
-        float maxW = tt.MaxWidth;
-        if (textWidth > maxW)
-        {
-            textWidth = maxW;
-        }
-
+        // As wide as its text, which goes on in another line where there is no more room.
+        var lines = BreakIntoLines(text, tt.MaxWidth, line => ctx.MeasureText(line, fontSize).Width);
+        float lineHeight = fontSize * 1.3f;
+        float textWidth = Math.Min(tt.MaxWidth, lines.Max(line => ctx.MeasureText(line, fontSize).Width));
         float padH = tt.Padding.Left + tt.Padding.Right;
         float padV = tt.Padding.Top + tt.Padding.Bottom;
         float tipW = textWidth + padH;
-        float tipH = fontSize * 1.3f + padV;
+        float tipH = (lineHeight * lines.Count) + padV;
 
         // Position above target, centered horizontally
         float tipX = targetBounds.X + (targetBounds.Width - tipW) / 2f;
@@ -9265,35 +9260,6 @@ internal sealed partial class NodePainter
 
         var tipBounds = new Rect(tipX, tipY, tipW, tipH);
 
-        // Entrance scale + fade from anchor point
-        bool tipReducedMotion = ControlStateAnimator.ReducedMotion;
-        ScopeGuard tipScaleScope = default;
-        ScopeGuard tipOpacityScope = default;
-        if (!tipReducedMotion)
-        {
-            // Use a timestamp-based quick entrance (150ms)
-            double elapsedMs = Stopwatch.GetElapsedTime(0).TotalMilliseconds;
-            float entranceT = Math.Min(1f, (float)((elapsedMs % 60000.0) / 150.0));
-            if (entranceT > 0.999f)
-            {
-                entranceT = 1f;
-            }
-            else
-            {
-                ControlStateAnimator.SignalActiveTransition();
-            }
-            // Scale from anchor: origin at the arrow point
-            float anchorX = targetBounds.X + targetBounds.Width / 2f;
-            float anchorY = flippedBelow ? tipBounds.Y : tipBounds.Bottom;
-            float scale = 0.85f + 0.15f * entranceT;
-            if (scale < 0.999f)
-            {
-                tipScaleScope = ctx.PushScale(scale, scale, new Point(anchorX, anchorY));
-                tipOpacityScope = ctx.PushOpacity(entranceT);
-            }
-        }
-
-        // Shadow (deepens during entrance)
         ctx.DrawBlurredRoundedRect(
             new Rect(tipBounds.X + 1, tipBounds.Y + 2, tipBounds.Width, tipBounds.Height),
             new ColorValue("#000000").Opacity(0.25f), radius: tt.Radius, blurSigma: 4f);
@@ -9301,30 +9267,43 @@ internal sealed partial class NodePainter
         // Background
         ctx.DrawRect(tipBounds, tt.Background, radius: tt.Radius);
 
-        // Arrow pointing down at target
+        // The arrow points at the target, which is below the tip or above it.
         float arrowCX = targetBounds.X + targetBounds.Width / 2f;
-        float arrowTop = tipBounds.Y + tipBounds.Height;
-        float arrowBottom = arrowTop + tt.ArrowHeight;
-        ctx.DrawLine(
-            new Point(arrowCX - tt.ArrowSize, arrowTop),
-            new Point(arrowCX, arrowBottom),
-            new Stroke(tt.Background, 2f));
-        ctx.DrawLine(
-            new Point(arrowCX, arrowBottom),
-            new Point(arrowCX + tt.ArrowSize, arrowTop),
-            new Stroke(tt.Background, 2f));
+        float arrowBase = flippedBelow ? tipBounds.Y : tipBounds.Bottom;
+        float arrowTip = flippedBelow ? arrowBase - tt.ArrowHeight : arrowBase + tt.ArrowHeight;
+        ctx.DrawLine(new Point(arrowCX - tt.ArrowSize, arrowBase), new Point(arrowCX, arrowTip), new Stroke(tt.Background, 2f));
+        ctx.DrawLine(new Point(arrowCX, arrowTip), new Point(arrowCX + tt.ArrowSize, arrowBase), new Stroke(tt.Background, 2f));
 
-        // Text
-        var textBounds = new Rect(
-            tipBounds.X + tt.Padding.Left,
-            tipBounds.Y + tt.Padding.Top,
-            tipBounds.Width - padH,
-            tipBounds.Height - padV);
-        PaintText(text, textBounds, 0, tt.TextColor,
-            fontSize: fontSize, alignment: TextAlignment.Center);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var lineBounds = new Rect(tipBounds.X + tt.Padding.Left, tipBounds.Y + tt.Padding.Top + (i * lineHeight), tipBounds.Width - padH, lineHeight);
+            PaintText(lines[i], lineBounds, 0, tt.TextColor, fontSize: fontSize, alignment: TextAlignment.Center);
+        }
+    }
 
-        tipOpacityScope.Dispose();
-        tipScaleScope.Dispose();
+    /// <summary>Breaks a text between words into lines no wider than there is room for. A word that is wider still has a line to itself.</summary>
+    internal static List<string> BreakIntoLines(string text, float room, Func<string, float> widthOf)
+    {
+        var lines = new List<string>();
+        foreach (string paragraph in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            string line = "";
+            foreach (string word in paragraph.Split(' '))
+            {
+                string longer = line.Length == 0 ? word : $"{line} {word}";
+                if (line.Length > 0 && widthOf(longer) > room)
+                {
+                    lines.Add(line);
+                    longer = word;
+                }
+
+                line = longer;
+            }
+
+            lines.Add(line);
+        }
+
+        return lines;
     }
 
     // ── Breadcrumb ─────────────────────────────────────────────────────

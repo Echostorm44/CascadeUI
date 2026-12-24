@@ -53,7 +53,8 @@ internal sealed partial class NodePainter
 
         if (problem is not null)
         {
-            (deferredOverlays ??= []).Add(() => PaintTooltipOverlay(problem, cell));
+            var onScreen = new Rect(absoluteX + cell.X - table.X, absoluteY + cell.Y - table.Y, cell.Width, cell.Height);
+            (deferredOverlays ??= []).Add(() => PaintTooltipOverlay(problem, onScreen));
         }
     }
 }

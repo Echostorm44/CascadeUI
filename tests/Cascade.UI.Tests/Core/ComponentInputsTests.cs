@@ -45,6 +45,24 @@ public class ComponentInputsTests
         await Assert.That(ReferenceEquals(child.Created, created)).IsTrue();
     }
 
+    [Test]
+    public async Task AComponentWithAPrimaryConstructorIsGivenItsNewArgumentsToo()
+    {
+        InputsParent.Title = "first";
+        InputsParent.Count = 1;
+        using var app = Mount();
+        var child = app.PrimaryChild();
+        child.Click();
+
+        InputsParent.Title = "second";
+        InputsParent.Count = 7;
+        app.RerenderParent();
+
+        await Assert.That(ReferenceEquals(app.PrimaryChild(), child)).IsTrue();
+        await Assert.That(child.RenderedText).IsEqualTo("second 7");
+        await Assert.That(child.Clicks).IsEqualTo(2).Because("a parameter the component changes is its own state");
+    }
+
     private static Harness Mount() => new();
 
     private sealed class Harness : IDisposable
@@ -66,6 +84,12 @@ public class ComponentInputsTests
             return (InputsChild)(standIn.StandsInFor ?? standIn);
         }
 
+        public InputsPrimaryChild PrimaryChild()
+        {
+            var standIn = (Component)((Column)Parent.RenderedTree!).Children[1];
+            return (InputsPrimaryChild)(standIn.StandsInFor ?? standIn);
+        }
+
         public void RerenderParent()
         {
             Parent.Refresh();
@@ -85,7 +109,7 @@ internal sealed class InputsParent : Component
 
     public void Refresh() => Invalidate();
 
-    protected override Node Render() => new Column(children: [new InputsChild(Title, Count)]);
+    protected override Node Render() => new Column(children: [new InputsChild(Title, Count), new InputsPrimaryChild(Title, Count, Count)]);
 }
 
 /// <summary>A child with inputs (a field and a property set from parameters) and state.</summary>
@@ -110,6 +134,24 @@ internal sealed class InputsChild : Component
     public List<int> Created => created;
 
     public string RenderedText => ((Label)RenderedTree!).Text!;
+
+    protected override Node Render() => new Label($"{title} {count}");
+}
+
+/// <summary>The same with a primary constructor: one parameter in a field, one used as it is, and one that is where its state begins.</summary>
+internal sealed class InputsPrimaryChild(string title, int count, int clicks) : Component
+{
+    private readonly string title = title.Trim();
+
+    public int Clicks => clicks;
+
+    public string RenderedText => ((Label)RenderedTree!).Text!;
+
+    public void Click()
+    {
+        clicks++;
+        Invalidate();
+    }
 
     protected override Node Render() => new Label($"{title} {count}");
 }

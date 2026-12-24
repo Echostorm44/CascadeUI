@@ -13,7 +13,8 @@ namespace Cascade.Generators;
 /// (and its state) lives on and the new one is discarded. Without this, the child kept the
 /// arguments its first instance was built with: a <c>new StationTile(station)</c> in a list
 /// showed its first station forever. Its inputs are its readonly fields assigned from a
-/// constructor parameter (or get-only auto-properties set the same way); state is everything else.
+/// constructor parameter (or get-only auto-properties set the same way), and the parameters of a
+/// primary constructor that its members use and never assign; state is everything else.
 /// </para>
 ///
 /// <para>
@@ -163,6 +164,7 @@ internal static class InputAdoptionGenerator
         CancellationToken ct)
     {
         string declaringType = owner.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        CollectPrimaryInputs(declaration, model, owner, declaringType, inputs, seen, ct);
         foreach (var constructor in declaration.Members.OfType<ConstructorDeclarationSyntax>())
         {
             if (constructor.Modifiers.Any(SyntaxKind.StaticKeyword))
@@ -193,22 +195,138 @@ internal static class InputAdoptionGenerator
                     continue;
                 }
 
-                var target = model.GetSymbolInfo(assignment.Left, ct).Symbol;
-                (string Name, ITypeSymbol Type)? input = target switch
-                {
-                    IFieldSymbol { IsReadOnly: true, IsStatic: false, IsImplicitlyDeclared: false, RefKind: RefKind.None } field
-                        when SymbolEqualityComparer.Default.Equals(field.ContainingType, owner) => (field.Name, field.Type),
-                    IPropertySymbol { IsReadOnly: true, IsStatic: false } property
-                        when SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) && IsAutoProperty(property, ct)
-                        => ($"<{property.Name}>k__BackingField", property.Type),
-                    _ => null,
-                };
-                if (input is not { } found || found.Type.IsRefLikeType || !IsNameable(found.Type) || !seen.Add(declaringType + "." + found.Name))
-                {
-                    continue;
-                }
-                inputs.Add((found.Name, found.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), declaringType));
+                AddInput(model.GetSymbolInfo(assignment.Left, ct).Symbol, owner, declaringType, inputs, seen, ct);
             }
+        }
+    }
+
+    /// <summary>
+    /// The same for a primary constructor, <c>class Tile(Station station) : Component</c>: what is
+    /// initialized from its parameters, and the parameters its members use directly, which the
+    /// compiler keeps in fields of its own. A parameter that is assigned somewhere is state.
+    /// </summary>
+    private static void CollectPrimaryInputs(
+        ClassDeclarationSyntax declaration,
+        SemanticModel model,
+        INamedTypeSymbol owner,
+        string declaringType,
+        List<(string Name, string Type, string DeclaringType)> inputs,
+        HashSet<string> seen,
+        CancellationToken ct)
+    {
+        // Of a partial class one part has the parameters, and all parts can use them.
+        var parameters = new HashSet<IParameterSymbol>(
+            owner.InstanceConstructors
+                .Where(c => c.DeclaringSyntaxReferences.Any(r => r.GetSyntax(ct) is ClassDeclarationSyntax))
+                .SelectMany(c => c.Parameters),
+            SymbolEqualityComparer.Default);
+        if (parameters.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var member in declaration.Members)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (member is FieldDeclarationSyntax field)
+            {
+                foreach (var variable in field.Declaration.Variables)
+                {
+                    if (variable.Initializer is { } initializer && UsesParameter(initializer.Value, model, parameters, ct))
+                    {
+                        AddInput(model.GetDeclaredSymbol(variable, ct), owner, declaringType, inputs, seen, ct);
+                    }
+                }
+            }
+            else if (member is PropertyDeclarationSyntax { Initializer: { } initializer } property
+                && UsesParameter(initializer.Value, model, parameters, ct))
+            {
+                AddInput(model.GetDeclaredSymbol(property, ct), owner, declaringType, inputs, seen, ct);
+            }
+        }
+
+        var used = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+        var assigned = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+        foreach (var reference in owner.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax(ct) is not ClassDeclarationSyntax part)
+            {
+                continue;
+            }
+            var partModel = part.SyntaxTree == declaration.SyntaxTree ? model : model.Compilation.GetSemanticModel(part.SyntaxTree);
+            foreach (var identifier in part.Members.SelectMany(m => m.DescendantNodes()).OfType<IdentifierNameSyntax>())
+            {
+                if (partModel.GetSymbolInfo(identifier, ct).Symbol is IParameterSymbol parameter && parameters.Contains(parameter)
+                    && !IsInInitializer(identifier))
+                {
+                    used.Add(parameter);
+                    if (IsWritten(identifier))
+                    {
+                        assigned.Add(parameter);
+                    }
+                }
+            }
+        }
+        foreach (var parameter in used)
+        {
+            string name = $"<{parameter.Name}>P";
+            if (!assigned.Contains(parameter) && parameter.RefKind == RefKind.None && !parameter.Type.IsRefLikeType
+                && IsNameable(parameter.Type) && seen.Add(declaringType + "." + name))
+            {
+                inputs.Add((name, parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), declaringType));
+            }
+        }
+    }
+
+    /// <summary>Whether it stands in what a field or property begins as, for which the parameter isn't kept, unless a lambda there keeps it.</summary>
+    private static bool IsInInitializer(SyntaxNode node)
+    {
+        foreach (var ancestor in node.Ancestors())
+        {
+            switch (ancestor)
+            {
+                case AnonymousFunctionExpressionSyntax:
+                case MemberDeclarationSyntax and not (FieldDeclarationSyntax or PropertyDeclarationSyntax):
+                case AccessorDeclarationSyntax or ArrowExpressionClauseSyntax:
+                    return false;
+                case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
+                case EqualsValueClauseSyntax { Parent.Parent.Parent: FieldDeclarationSyntax }:
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsWritten(IdentifierNameSyntax identifier) => identifier.Parent switch
+    {
+        AssignmentExpressionSyntax assignment => assignment.Left == identifier,
+        PrefixUnaryExpressionSyntax prefix => prefix.IsKind(SyntaxKind.PreIncrementExpression) || prefix.IsKind(SyntaxKind.PreDecrementExpression),
+        PostfixUnaryExpressionSyntax postfix => postfix.IsKind(SyntaxKind.PostIncrementExpression) || postfix.IsKind(SyntaxKind.PostDecrementExpression),
+        ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None),
+        _ => false,
+    };
+
+    /// <summary>Adds a readonly field, or a get-only property's own field, of <paramref name="owner"/>.</summary>
+    private static void AddInput(
+        ISymbol? target,
+        INamedTypeSymbol owner,
+        string declaringType,
+        List<(string Name, string Type, string DeclaringType)> inputs,
+        HashSet<string> seen,
+        CancellationToken ct)
+    {
+        (string Name, ITypeSymbol Type)? input = target switch
+        {
+            IFieldSymbol { IsReadOnly: true, IsStatic: false, IsImplicitlyDeclared: false, RefKind: RefKind.None } field
+                when SymbolEqualityComparer.Default.Equals(field.ContainingType, owner) => (field.Name, field.Type),
+            IPropertySymbol { IsReadOnly: true, IsStatic: false } property
+                when SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) && IsAutoProperty(property, ct)
+                => ($"<{property.Name}>k__BackingField", property.Type),
+            _ => null,
+        };
+        if (input is { } found && !found.Type.IsRefLikeType && IsNameable(found.Type) && seen.Add(declaringType + "." + found.Name))
+        {
+            inputs.Add((found.Name, found.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), declaringType));
         }
     }
 

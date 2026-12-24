@@ -69,6 +69,39 @@ namespace App
     }
 
     [TUnit.Core.Test]
+    public async Task Inputs_OfAPrimaryConstructor()
+    {
+        string source = StubTypes + @"
+namespace App
+{
+    public sealed class Tile(string name, int size, int clicks, string only, Action done) : Cascade.UI.Component
+    {
+        private readonly string name = name.Trim();
+        private readonly List<string> made = new();
+        private int height = size;
+        private readonly Action finish = () => done();
+        public string Caption { get; } = only;
+        public int Size => size;
+        public void Click() => clicks++;
+
+        protected override Cascade.UI.Node Render() => Cascade.UI.Node.Empty;
+    }
+}
+";
+        string generated = Generate(source)!;
+        foreach (string input in new[] { "name", "finish", "<Caption>k__BackingField", "<size>P", "<done>P" })
+        {
+            await TUnit.Assertions.Assert.That(generated).Contains($"Name = \"{input}\"");
+        }
+        foreach (string state in new[] { "made", "height", "<clicks>P", "<only>P", "<name>P" })
+        {
+            await TUnit.Assertions.Assert.That(generated).DoesNotContain($"\"{state}\"");
+        }
+        var errors = Compile(source, out _).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()).ToList();
+        await TUnit.Assertions.Assert.That(errors).IsEmpty();
+    }
+
+    [TUnit.Core.Test]
     public async Task ComponentsGeneratedCodeCannotName_AreSkipped()
     {
         string source = StubTypes + @"

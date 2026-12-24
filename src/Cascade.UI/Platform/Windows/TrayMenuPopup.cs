@@ -621,7 +621,7 @@ internal sealed class TrayMenuPopup : IUiaHost
     }
 
     /// <summary>Windows' "default Windows mode" (the taskbar's): HKCU …\Personalize\SystemUsesLightTheme = 0.</summary>
-    private static bool SystemUsesDarkMode()
+    internal static bool SystemUsesDarkMode()
     {
         using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         return key?.GetValue("SystemUsesLightTheme") is int light && light == 0;

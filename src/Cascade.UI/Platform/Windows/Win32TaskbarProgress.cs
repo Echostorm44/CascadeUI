@@ -49,7 +49,7 @@ internal static unsafe class Win32TaskbarProgress
         }
     }
 
-    private static bool TryGetTaskbar(out void* list)
+    internal static bool TryGetTaskbar(out void* list)
     {
         list = taskbar;
         if (list != null)

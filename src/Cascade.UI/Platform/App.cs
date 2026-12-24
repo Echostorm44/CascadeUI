@@ -1136,6 +1136,8 @@ public sealed class AppWindow
     private float opacity = 1.0f;
     private bool showInTaskbar = true;
     private TaskbarProgress? taskbarProgress;
+    private IReadOnlyList<TaskbarButton> taskbarButtons = [];
+    private readonly Win32TaskbarButtons nativeTaskbarButtons = new();
 
     /// <summary>
     /// The window chrome. <see cref="WindowChrome.None"/> makes the window frameless: no title bar or
@@ -1262,6 +1264,28 @@ public sealed class AppWindow
         }
     }
 
+    /// <summary>
+    /// Up to seven buttons under the picture of the window that the taskbar shows. Set the list again to
+    /// change them; an empty one takes them away. Windows only.
+    /// </summary>
+    public IReadOnlyList<TaskbarButton> TaskbarButtons
+    {
+        get => taskbarButtons;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Count > Win32TaskbarButtons.Most)
+            {
+                throw new ArgumentException($"The taskbar has room for {Win32TaskbarButtons.Most} buttons.", nameof(value));
+            }
+            taskbarButtons = value;
+            if (OperatingSystem.IsWindows())
+            {
+                nativeTaskbarButtons.Show(getWin32Window()?.Handle ?? 0, value);
+            }
+        }
+    }
+
     // ── Native wiring ────────────────────────────────────────────────
 
     /// <summary>Applies the configured state to a just-created window and hooks its events.</summary>
@@ -1296,8 +1320,11 @@ public sealed class AppWindow
             return true;
         };
         window.ActivationChanged = active => (active ? Activated : Deactivated)?.Invoke();
+        window.CommandReceived = nativeTaskbarButtons.Click;
+        window.SettingsChanged = () => nativeTaskbarButtons.SettingsChanged(window.Handle);
         window.TaskbarButtonCreated = () =>
         {
+            nativeTaskbarButtons.TaskbarButtonCreated(window.Handle);
             if (taskbarProgress is not null)
             {
                 Win32TaskbarProgress.Apply(window.Handle, taskbarProgress);

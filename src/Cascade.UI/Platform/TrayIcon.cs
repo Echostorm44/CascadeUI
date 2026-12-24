@@ -461,7 +461,7 @@ public sealed class TrayIcon : IDisposable
 
     // A 32-bpp icon from RGBA pixels: a top-down BGRA DIB with straight alpha for colour, and an
     // all-zero mask (the alpha channel decides transparency).
-    private static unsafe nint CreateIcon(ImageSource source)
+    internal static unsafe nint CreateIcon(ImageSource source)
     {
         int width = source.Width;
         int height = source.Height;

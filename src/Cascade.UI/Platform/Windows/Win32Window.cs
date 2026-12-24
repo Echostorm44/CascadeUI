@@ -75,6 +75,10 @@ internal sealed class Win32Window : IDisposable
     internal Action<bool>? ActivationChanged;
     internal Action? TaskbarCreated;
     internal Action? TaskbarButtonCreated;
+    internal Action? SettingsChanged;
+
+    /// <summary>A WM_COMMAND: true when it was meant for the handler.</summary>
+    internal Func<nuint, bool>? CommandReceived;
     internal Action? Destroyed;
     internal Action<uint>? DpiChanged;
     internal Action<int, int>? SizeChanged;
@@ -1175,8 +1179,18 @@ internal sealed class Win32Window : IDisposable
             TaskbarButtonCreated?.Invoke();
         }
 
+        else if (msg == Win32.WM_SETTINGCHANGE)
+        {
+            SettingsChanged?.Invoke();
+        }
+
         switch (msg)
         {
+            case Win32.WM_COMMAND when CommandReceived?.Invoke(wParam) == true:
+            {
+                return 0;
+            }
+
             case Win32.WM_NCCALCSIZE:
             {
                 if (!frameless || wParam == 0)

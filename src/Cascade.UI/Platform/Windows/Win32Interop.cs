@@ -28,6 +28,7 @@ internal static partial class Win32
     internal const uint WM_ERASEBKGND       = 0x0014;
     internal const uint WM_SHOWWINDOW       = 0x0018;
     internal const uint WM_SETTINGCHANGE    = 0x001A;
+    internal const uint WM_COMMAND          = 0x0111;
     internal const uint WM_ACTIVATEAPP      = 0x001C;
     internal const uint WM_SETCURSOR        = 0x0020;
     internal const uint WM_GETMINMAXINFO    = 0x0024;
@@ -276,6 +277,7 @@ internal static partial class Win32
     // ── System Metrics ───────────────────────────────────────────────
 
     internal const int SM_CXSCREEN = 0;
+    internal const int SM_CXSMICON = 49;
     internal const int SM_CYSCREEN = 1;
 
     // ── OPENFILENAME Flags ───────────────────────────────────────────

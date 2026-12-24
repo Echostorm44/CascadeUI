@@ -65,6 +65,7 @@ public sealed class TextInput : Node, IValidatable, ISuggestionHost, IPumpedNode
     internal Action<string>? OnChangeHandler { get; set; }
     internal bool IsDisabled { get; set; }
     internal bool IsReadOnly { get; set; }
+    internal bool SelectsOnFocus { get; set; }
 
     /// <summary>
     /// Absolute viewport-space bounds, set by the painter each frame.
@@ -251,6 +252,13 @@ public static class TextInputExtensions
     public static TextInput ReadOnly(this TextInput input, bool readOnly = true)
     {
         input.IsReadOnly = readOnly;
+        return input;
+    }
+
+    /// <summary>Selects the whole value when the control takes focus, so that typing replaces it.</summary>
+    public static TextInput SelectOnFocus(this TextInput input, bool select = true)
+    {
+        input.SelectsOnFocus = select;
         return input;
     }
 

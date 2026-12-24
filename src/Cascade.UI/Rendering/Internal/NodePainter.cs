@@ -2268,9 +2268,9 @@ internal sealed partial class NodePainter
             PaintRecursive(ti.SuffixNode);
         }
 
-        // With an icon, prefix or suffix, horizontally scrolled text must not slide under them.
-        bool adorned = iconSize > 0f || !ti.PrefixNode.IsLayoutEmpty || !ti.SuffixNode.IsLayoutEmpty;
-        using var textClip = adorned
+        // Text that is too long stays off the border, and must not slide under an icon, prefix or suffix.
+        bool isTooLong = !string.IsNullOrEmpty(text) && ctx.MeasureTextAdvance(text, fontSize).Width > availableWidth;
+        using var textClip = isTooLong
             ? ctx.PushClip(new Rect(bounds.X + contentLeft - 1f, bounds.Y, bounds.Width - contentLeft - contentRight + 2f, bounds.Height))
             : default;
 
@@ -2304,10 +2304,12 @@ internal sealed partial class NodePainter
                 }
             }
 
-            // Draw text with infinite maxWidth (never wraps) and apply horizontal scroll
+            // Being edited it is drawn whole and scrolls; otherwise it says that there is more of it.
             float textX = MathF.Round(bounds.X + contentLeft - scrollX);
+            bool isShortened = isTooLong && !focused && ti.InputType != InputType.Password;
             ctx.DrawText(text, textX, textY, fontSize, textColor,
-                maxWidth: float.PositiveInfinity, maxLines: 1);
+                overflow: isShortened ? TextOverflow.Ellipsis : TextOverflow.Clip,
+                maxWidth: isShortened ? availableWidth : float.PositiveInfinity, maxLines: 1);
 
             // A mask being filled in shows the rest of itself faintly ("(555) 12_-____").
             if (focused && ti.MaskPatternValue is { } mask)

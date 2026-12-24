@@ -4283,7 +4283,7 @@ internal sealed partial class InputDispatcher
                 textInputBuffer = ti.Value.Value ?? string.Empty;
                 ActiveEditBuffer = textInputBuffer;
                 TextInputCaretIndex = textInputBuffer.Length;
-                TextInputSelectionAnchor = TextInputCaretIndex;
+                TextInputSelectionAnchor = ti.SelectsOnFocus ? 0 : TextInputCaretIndex;
                 TextInputScrollOffsetX = 0f;
                 PasswordEditBuffer = null;
                 PinEditBuffer = null;

@@ -400,11 +400,23 @@ public sealed class DialogTests
         orch.Tick();
         await Assert.That(FocusManager.FocusedElement).IsTypeOf<TextInput>();
 
-        Type(orch, " 2");
+        // The value is selected, so that a new name takes its place.
+        Type(orch, "Scene 2");
         orch.Tick();
         PressEnter(orch);
 
-        await Assert.That(await Within(task)).IsEqualTo("Clip 2");
+        await Assert.That(await Within(task)).IsEqualTo("Scene 2");
+    }
+
+    [Test]
+    public async Task Prompt_KeepsTheValueWhenNothingIsTyped()
+    {
+        using var orch = Mount<Page>();
+        var task = Dialog.PromptAsync("Rename", "New name for the clip", value: "Clip");
+        orch.Tick();
+        PressEnter(orch);
+
+        await Assert.That(await Within(task)).IsEqualTo("Clip");
     }
 
     [Test]

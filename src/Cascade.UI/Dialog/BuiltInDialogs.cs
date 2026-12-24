@@ -198,7 +198,7 @@ internal sealed class PromptDialogView : Component
     protected override Node Render()
     {
         var theme = ThemeSwitcher.Current;
-        var input = new TextInput(Bind(text, OnTextChanged), placeholder: placeholder ?? string.Empty).AutoFocus();
+        var input = new TextInput(Bind(text, OnTextChanged), placeholder: placeholder ?? string.Empty).SelectOnFocus().AutoFocus();
         Node field = edited && validation.Message is { Length: > 0 } note
             ? new Column(spacing: 6f, children:
             [

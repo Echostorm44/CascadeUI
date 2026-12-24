@@ -40,7 +40,7 @@ public class TaskbarButtonTests
     [Test]
     public async Task AClickRunsItsButton_AndOtherCommandsAreLeftAlone()
     {
-        using var buttons = new Win32TaskbarButtons();
+        var buttons = new Win32TaskbarButtons();
         List<string> clicked = [];
         buttons.Show(0,
         [

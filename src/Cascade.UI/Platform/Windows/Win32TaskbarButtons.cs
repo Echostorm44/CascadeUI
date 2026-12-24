@@ -6,7 +6,8 @@ namespace Cascade.UI;
 /// The thumbnail toolbar of one window. Windows lets a window add its buttons once and never take one away,
 /// so all seven it allows are added, and those that aren't used are hidden.
 /// </summary>
-internal sealed unsafe class Win32TaskbarButtons : IDisposable
+/// <remarks>Lives as long as the app, as its window does, and Windows takes the last icons back when it ends.</remarks>
+internal sealed unsafe class Win32TaskbarButtons
 {
     internal const int Most = 7;
 
@@ -151,7 +152,8 @@ internal sealed unsafe class Win32TaskbarButtons : IDisposable
         float height = icon.ViewBox.Height > 0 ? icon.ViewBox.Height : 24f;
         // The icon has the bitmap to itself; its art keeps clear of the edge.
         byte[] rgba = IconRasterizer.Rasterize(icon.Paths, width, height, size, MathF.Max(1f, 2f * size / 24f), color, 0);
-        return TrayIcon.CreateIcon(ImageSource.FromPixels(rgba, size, size));
+        using var picture = ImageSource.FromPixels(rgba, size, size);
+        return TrayIcon.CreateIcon(picture);
     }
 
     private void Release(int index)
@@ -160,14 +162,6 @@ internal sealed unsafe class Win32TaskbarButtons : IDisposable
         {
             Win32.DestroyIcon(icons[index]);
             icons[index] = 0;
-        }
-    }
-
-    public void Dispose()
-    {
-        for (int i = 0; i < Most; i++)
-        {
-            Release(i);
         }
     }
 }

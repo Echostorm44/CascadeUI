@@ -29,10 +29,7 @@ internal sealed partial class InputDispatcher
 
     private void PrepareForRowAction(ITabularDataNode tdn)
     {
-        if (tdn.IsEditing)
-        {
-            tdn.CommitEdit();
-        }
+        EndCellEdit(tdn);
 
         if (openGridOverlay != null)
         {

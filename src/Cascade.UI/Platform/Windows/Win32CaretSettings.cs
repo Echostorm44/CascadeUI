@@ -2,13 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace Cascade.UI;
 
-/// <summary>Reads the user's caret blink time and blink timeout into <see cref="CaretSettings"/>.</summary>
+/// <summary>Reads the user's caret blink time and blink timeout into <see cref="CaretSettings"/>, and how fast they double-click.</summary>
 internal static partial class Win32CaretSettings
 {
     private const uint Infinite = 0xFFFFFFFF;
     private const uint SpiGetCaretTimeout = 0x2022;
 
-    /// <summary>Reads both settings. Called at startup and on <c>WM_SETTINGCHANGE</c>.</summary>
+    /// <summary>Reads the settings. Called at startup and on <c>WM_SETTINGCHANGE</c>.</summary>
     internal static void Refresh()
     {
         // GetCaretBlinkTime returns the on (or off) phase in ms, INFINITE when blinking is off, and 0
@@ -31,6 +31,7 @@ internal static partial class Win32CaretSettings
         int timeoutMs = timeout == Infinite ? 0 : (int)Math.Min(timeout, int.MaxValue);
 
         CaretSettings.Set(halfPeriod, timeoutMs);
+        InputDispatcher.DoubleClickPause = Win32.GetDoubleClickTime();
     }
 
     private static void DebugLogFailure(string call)

@@ -378,13 +378,17 @@ public sealed partial class DataGrid<T>
         }
 
         editBuffer = text;
-        editCursorPos = text.Length;
         return true;
     }
 
     /// <summary>Whether a column edits through the grid's text buffer (not a toggle, dropdown or calendar).</summary>
     private static bool HasTextEditor(DataGridColumn<T> column)
     {
+        if (column.editWrite is not null)
+        {
+            return true;
+        }
+
         if (column.isReadOnly || column.computeFunc is not null || column.boolGetter is not null)
         {
             return false;
@@ -621,7 +625,7 @@ public sealed partial class DataGrid<T>
             blocks[i] = new CellBlockState(block.Rows is null ? null : new RowRangeSet(block.Rows), block.ColA, block.ColB);
         }
 
-        return new GridCellState(currentCol, anchorCol, blocks, editingRow, editingCol, editBuffer, editCursorPos, editOriginal);
+        return new GridCellState(currentCol, anchorCol, blocks);
     }
 
     /// <summary>The cell part of <see cref="ITabularDataNode.RestoreInteractionState"/>, clamped to this grid.</summary>
@@ -650,16 +654,6 @@ public sealed partial class DataGrid<T>
             cellBlocks.Add(new CellBlock(rows, block.ColA, block.ColB));
         }
 
-        // An edit in progress survives a re-render (an OnChange handler that calls Invalidate()
-        // must not throw away what the user is typing in the next cell).
-        if (state.EditingRow >= 0 && state.EditingRow < rowCount && state.EditingCol >= 0 && state.EditingCol < colCount)
-        {
-            editingRow = state.EditingRow;
-            editingCol = state.EditingCol;
-            editBuffer = state.EditBuffer;
-            editOriginal = state.EditOriginal;
-            editCursorPos = Math.Clamp(state.EditCursor, 0, editBuffer.Length);
-        }
     }
 }
 
@@ -695,15 +689,10 @@ public sealed class GridSelection<T>
 internal readonly record struct CellBlockState(RowRangeSet? Rows, int ColA, int ColB);
 
 /// <summary>
-/// A grid's current cell, cell blocks and in-progress edit, carried to the node that replaces it
+/// A grid's current cell and cell blocks, carried to the node that replaces it
 /// on a re-render (part of <see cref="TabularInteractionState"/>).
 /// </summary>
 internal sealed record GridCellState(
     int CurrentColumn,
     int AnchorColumn,
-    CellBlockState[] Blocks,
-    int EditingRow,
-    int EditingCol,
-    string EditBuffer,
-    int EditCursor,
-    string EditOriginal);
+    CellBlockState[] Blocks);

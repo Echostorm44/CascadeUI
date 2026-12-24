@@ -308,6 +308,9 @@ internal sealed class Reconciler
                 }
             }
 
+            // What is being typed in a cell stays with its row, once it is known which that is now.
+            newTab.AdoptEdit(oldTab);
+
             // Column widths are a property of the columns, not the rows: filtering a list must
             // not undo a column the user widened. Carried whenever the shape still matches.
             if (sameColumns && oldTab.ColumnWidthOverrides is { } widths

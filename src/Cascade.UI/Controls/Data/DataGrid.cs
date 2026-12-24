@@ -236,8 +236,10 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     /// after the confirmation set by <see cref="BatchEditConfirmation(bool)"/>), and the menu of a
     /// multi-row selection offers "Set [Column] for selected rows…" for each editable column.
     /// </summary>
-    public DataGrid<T> BatchEdit(bool enabled)
+    /// <param name="inMenu">Whether the menu offers it. False for an app whose own menu has something for it.</param>
+    public DataGrid<T> BatchEdit(bool enabled, bool inMenu = true)
     {
+        batchEditInMenu = inMenu;
         batchEditEnabled = enabled;
         return this;
     }
@@ -685,7 +687,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             menu.AddRange(custom);
         }
 
-        if (!batchEditEnabled)
+        if (!batchEditEnabled || !batchEditInMenu)
         {
             return menu;
         }
@@ -755,8 +757,12 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             DataColumnKind.Bool => BatchEditorKind.Bool,
             _ => column.isMultiLine ? BatchEditorKind.MultiLine : BatchEditorKind.Text,
         };
+        if (column.editWrite is not null)
+        {
+            kind = BatchEditorKind.Text;
+        }
 
-        string text = CommonValue(targets, item => column.textGetter?.Invoke(item) ?? column.objectGetter?.Invoke(item)?.ToString() ?? "") ?? "";
+        string text = CommonValue(targets, item => column.editRead?.Invoke(item) ?? column.textGetter?.Invoke(item) ?? column.objectGetter?.Invoke(item)?.ToString() ?? "") ?? "";
         bool flag = column.boolGetter is { } getBool && CommonValue(targets, item => getBool(item) ? "1" : "0") == "1";
         DateOnly? date = kind == BatchEditorKind.Date ? CommonDate(column, targets) : null;
 
@@ -776,7 +782,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
 
         Func<string, bool> isValid = kind == BatchEditorKind.Number
             ? value => ParseEditValue(value, column) is not string
-            : static _ => true;
+            : text => column.editProblem?.Invoke(text) is null;
 
         return new BatchEditorSpec(column.Header, targets.Length, kind, text, flag, date, labels, option, isValid);
     }
@@ -837,6 +843,12 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     /// </summary>
     private void ApplyBatchValue(DataGridColumn<T> column, int[] displayRows, T[] targets, BatchEditValue value)
     {
+        if (column.editWrite is not null)
+        {
+            WriteInlineEdit(column, InlineEditTargets(displayRows), value.Text);
+            return;
+        }
+
         Action<T> write;
         if (column.boolSetter is { } setBool)
         {
@@ -962,8 +974,6 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
 
     internal int editingRow = -1;
     internal int editingCol = -1;
-    internal string editBuffer = "";
-    internal int editCursorPos;
 
     // ── Select dropdown overlay state ─────────────────────────────────
 
@@ -1061,6 +1071,11 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return false;
         }
         var column = Columns[col];
+        if (column.editWrite is not null)
+        {
+            return true;
+        }
+
         // Computed columns are never editable
         if (column.isReadOnly || column.computeFunc != null)
         {
@@ -1091,6 +1106,11 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         if (row < 0 || row >= ((ITabularDataNode)this).RowCount)
         {
             return false;
+        }
+
+        if (Columns[col].editWrite is not null)
+        {
+            return BeginEditOfText(row, col);
         }
 
         // Bool columns don't enter edit mode — they toggle directly
@@ -1128,13 +1148,9 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         {
             editBuffer = ((ITabularDataNode)this).GetCellText(row, col);
         }
-        editCursorPos = editBuffer.Length;
         editOriginal = editBuffer;
         return true;
     }
-
-    /// <summary>The text the current edit started from; an edit that ends on it changes nothing.</summary>
-    internal string editOriginal = "";
 
     bool ITabularDataNode.CommitEdit()
     {
@@ -1146,10 +1162,15 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         // Nothing was changed: end the edit without writing. Writing anyway re-raised OnChange and,
         // with BatchEdit on, copied this row's unchanged value into every other selected row —
         // a click that merely entered edit mode on a multi-selection overwrote the others.
-        if (string.Equals(editBuffer, editOriginal, StringComparison.Ordinal))
+        if (IsEditUnchanged)
         {
             ((ITabularDataNode)this).CancelEdit();
             return true;
+        }
+
+        if (EditProblem is not null)
+        {
+            return false;
         }
 
         int dataRow = MapRow(editingRow);
@@ -1207,7 +1228,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     }
 
     /// <summary>The confirmation title: "Apply to all 40 selected rows?".</summary>
-    internal static string BatchConfirmTitle(int rowCount) => $"Apply to all {rowCount} selected rows?";
+    internal static string BatchConfirmTitle(int rowCount) => $"Apply to all {rowCount:N0} selected rows?";
 
     /// <summary>
     /// Asks whether an inline edit on a multi-row selection should go to every selected row.
@@ -1240,7 +1261,11 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return;
         }
 
-        if (undoEnabledValue)
+        if (column.editWrite is not null)
+        {
+            WriteAtOnce(column, targets, value);
+        }
+        else if (undoEnabledValue)
         {
             EnsureUndoStack();
             var old = new string[targets.Length];
@@ -1305,7 +1330,9 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         editingRow = -1;
         editingCol = -1;
         editBuffer = "";
-        editCursorPos = 0;
+        editOriginal = "";
+        isEditMixed = false;
+        editScroll = 0f;
     }
 
     void ITabularDataNode.HandleEditChar(char ch)
@@ -1314,8 +1341,8 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         {
             return;
         }
-        editBuffer = editBuffer.Insert(editCursorPos, ch.ToString());
-        editCursorPos++;
+        editor.Insert(ch.ToString());
+        AfterTyping(isAddition: true);
     }
 
     void ITabularDataNode.HandleEditKey(Key key)
@@ -1325,40 +1352,8 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return;
         }
 
-        switch (key)
-        {
-            case global::Cascade.UI.Key.Backspace:
-                if (editCursorPos > 0)
-                {
-                    editBuffer = editBuffer.Remove(editCursorPos - 1, 1);
-                    editCursorPos--;
-                }
-                break;
-            case global::Cascade.UI.Key.Delete:
-                if (editCursorPos < editBuffer.Length)
-                {
-                    editBuffer = editBuffer.Remove(editCursorPos, 1);
-                }
-                break;
-            case global::Cascade.UI.Key.Left:
-                if (editCursorPos > 0)
-                {
-                    editCursorPos--;
-                }
-                break;
-            case global::Cascade.UI.Key.Right:
-                if (editCursorPos < editBuffer.Length)
-                {
-                    editCursorPos++;
-                }
-                break;
-            case global::Cascade.UI.Key.Home:
-                editCursorPos = 0;
-                break;
-            case global::Cascade.UI.Key.End:
-                editCursorPos = editBuffer.Length;
-                break;
-        }
+        editor.Press(key);
+        AfterTyping(isAddition: false);
     }
 
     void ITabularDataNode.ToggleBool(int row, int col)
@@ -2211,6 +2206,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return false;
         }
         undoStack.Undo();
+        InvalidateCellCache();
         return true;
     }
 
@@ -2221,6 +2217,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return false;
         }
         undoStack.Redo();
+        InvalidateCellCache();
         return true;
     }
 
@@ -2231,7 +2228,11 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
 
     private static void ApplyCellValue(T item, DataGridColumn<T> column, string value)
     {
-        if (column.textSetter != null)
+        if (column.editWrite is { } write)
+        {
+            write([item], value);
+        }
+        else if (column.textSetter != null)
         {
             column.textSetter(item, value);
         }
@@ -2485,55 +2486,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
             return;
         }
 
-        var items = Items.Value;
-        var column = Columns[col];
-
-        IDisposable? batch = null;
-        if (undoEnabledValue)
-        {
-            EnsureUndoStack();
-            batch = undoStack!.BeginBatch($"Batch edit {column.Header}");
-        }
-
-        foreach (int row in selectedRows)
-        {
-            int dataRow = MapRow(row);
-            if (dataRow < 0 || dataRow >= items.Count)
-            {
-                continue;
-            }
-
-            var item = items[dataRow];
-
-            if (undoEnabledValue)
-            {
-                string oldVal = column.textGetter != null
-                    ? column.textGetter(item) ?? ""
-                    : column.objectGetter != null
-                        ? column.objectGetter(item)?.ToString() ?? ""
-                        : "";
-
-                int capturedDataRow = dataRow;
-
-                // Invalidate the row's cached text inside each lambda so the
-                // initial apply, undo, and redo all refresh GetCellText (Cascade
-                // does not use INotifyPropertyChanged, so the cache is stale
-                // otherwise — this is the same pattern CommitEdit uses).
-                undoStack!.Execute(UndoCommand.Create(
-                    $"Batch {column.Header}",
-                    () => { ApplyCellValue(items[capturedDataRow], column, value); InvalidateCellCache(capturedDataRow); },
-                    () => { ApplyCellValue(items[capturedDataRow], column, oldVal); InvalidateCellCache(capturedDataRow); }));
-            }
-            else
-            {
-                ApplyCellValue(item, column, value);
-                InvalidateCellCache(dataRow);
-            }
-
-            onChangeHandler?.Invoke(item);
-        }
-
-        batch?.Dispose();
+        WriteInlineEdit(Columns[col], InlineEditTargets(SelectedRowsInDisplayOrder()), value);
     }
 
     // ── Export ───────────────────────────────────────────────────────
@@ -3761,6 +3714,11 @@ public sealed class DataGridColumn<T>
     internal Func<T, float?>? ratingGetter;
     internal Action<IReadOnlyList<T>, float?>? ratingSetter;
     internal int starCount;
+    internal Func<T, string>? editRead;
+    internal Action<IReadOnlyList<T>, string>? editWrite;
+    internal Func<string, string?>? editProblem;
+    internal Func<string, string?>? editCompletion;
+    internal Func<T, bool>? editAllowed;
     internal Func<T, float>? progressGetter;
     internal Func<T, Icon?>? iconGetter;
     internal Func<T, Node>? displayRenderer;
@@ -3901,6 +3859,32 @@ public sealed class DataGridColumn<T>
         };
     }
 
+    /// <summary>
+    /// Lets the cells of this column be typed in, whatever it shows: one that is computed too. The rows an edit is
+    /// for come together, one or every selected one (with <see cref="DataGrid{T}.BatchEdit"/>), so that a store
+    /// can take them as one change. With <see cref="DataGrid{T}.UndoEnabled"/> off, undoing is the store's as well.
+    /// </summary>
+    /// <param name="read">The text to begin with. Where the selected rows differ, the cell begins empty and says so.</param>
+    /// <param name="write">Called with the items and what was typed for them.</param>
+    /// <param name="problem">What is wrong with a text, or null when nothing is. It is said beside the cell, and the text isn't taken.</param>
+    /// <param name="complete">
+    /// The whole of what a text may be the beginning of, or null. While typing at the end, the rest is filled in,
+    /// selected, so that typing on replaces it and Delete takes it away.
+    /// </param>
+    /// <param name="isAllowed">Asked before the cell of an item is edited. False leaves it as it is, and F2 to the app, which may say why.</param>
+    public DataGridColumn<T> Editable(Func<T, string> read, Action<IReadOnlyList<T>, string> write,
+        Func<string, string?>? problem = null, Func<string, string?>? complete = null, Func<T, bool>? isAllowed = null)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(write);
+        editRead = read;
+        editWrite = write;
+        editProblem = problem;
+        editCompletion = complete;
+        editAllowed = isAllowed;
+        return this;
+    }
+
     /// <summary>Creates a read-only column of bars.</summary>
     /// <param name="get">How far an item is, from 0 to 1, or <see cref="float.NaN"/> for no bar.</param>
     public static DataGridColumn<T> Progress(string header, Func<T, float> get)
@@ -4037,6 +4021,13 @@ public enum GridEditMode
 
     /// <summary>Double click enters edit mode.</summary>
     DoubleClick,
+
+    /// <summary>
+    /// A click on a cell of the only selected row enters edit mode, once it is clear that it was not the first of
+    /// a double click; as names are changed in Explorer. A double click is left to <see cref="DataGrid{T}.OnActivate"/>,
+    /// and F2 edits the column that was clicked last, in every selected row with <see cref="DataGrid{T}.BatchEdit"/>.
+    /// </summary>
+    SecondClick,
 
     /// <summary>All cells show editors at all times (spreadsheet style).</summary>
     AlwaysEditing

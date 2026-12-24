@@ -10538,9 +10538,9 @@ internal sealed partial class NodePainter
 
         float rowHeight = tdn.GetRowHeight();
         float headerHeight = rowHeight + 4f;
-        const float pad = 8f;
+        const float pad = InputDispatcher.CellEditorPadding + 2f;
         const float headerFontSize = 12f;
-        const float cellFontSize = 13f;
+        const float cellFontSize = InputDispatcher.CellEditorFontSize;
         const float boolCircleRadius = 5f;
 
         var headerBg = theme.Colors.SurfaceAlt;
@@ -11592,35 +11592,7 @@ internal sealed partial class NodePainter
             {
                 if (tdn.IsEditing && tdn.EditingRow == r && tdn.EditingCol == c)
                 {
-                    var editBg = new ColorValue("#FFFFFF");
-                    var editBorder = theme.Colors.Primary;
-                    var editRect = new Rect(colX + 2, rowY + 2, colWidths[c] - 4, rowHeight - 4);
-
-                    // Animated edit mode border
-                    float borderW = tabReducedMotion ? 2f : LerpF(0f, 2f, editOpenT);
-
-                    ctx.DrawRect(editRect, editBg);
-                    if (borderW > 0.1f)
-                    {
-                        ctx.DrawRect(editRect, stroke: new Stroke(editBorder, borderW));
-                    }
-
-                    string editText = tdn.EditBuffer;
-                    var editTextColor = new ColorValue("#1A1A1A");
-                    float textY = MathF.Round(rowY + (rowHeight - ctx.MeasureText(editText.Length > 0 ? editText : "0", cellFontSize).Height) / 2f);
-                    float textX = editRect.X + 4f;
-
-                    if (!string.IsNullOrEmpty(editText))
-                    {
-                        ctx.DrawText(editText, textX, textY, cellFontSize, editTextColor);
-                    }
-
-                    // Blinking caret (solid under reduced motion)
-                    string beforeCursor = editText[..tdn.EditCursorPos];
-                    float cursorX = textX + ctx.MeasureText(beforeCursor, cellFontSize).Width;
-                    float cursorTop = editRect.Y + 4f;
-                    float cursorBot = editRect.Bottom - 4f;
-                    DrawCaretLine(new Point(cursorX, cursorTop), new Point(cursorX, cursorBot), editTextColor, 1.5f);
+                    PaintCellEditor(tdn, bounds, new Rect(colX + 2, rowY + 2, colWidths[c] - 4, rowHeight - 4), tabReducedMotion ? 1f : editOpenT);
                 }
                 else
                 {

@@ -339,10 +339,7 @@ internal sealed partial class InputDispatcher
     /// </summary>
     private void FinishTabularInteraction(ITabularDataNode table)
     {
-        if (table.IsEditing)
-        {
-            table.CommitEdit();
-        }
+        EndCellEdit(table);
 
         if (openGridOverlay is not null)
         {

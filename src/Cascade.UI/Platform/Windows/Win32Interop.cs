@@ -572,6 +572,9 @@ internal static partial class Win32
     [LibraryImport("user32", EntryPoint = "SetCursor")]
     internal static partial nint SetCursor(nint hCursor);
 
+    [LibraryImport("user32", EntryPoint = "GetDoubleClickTime")]
+    internal static partial uint GetDoubleClickTime();
+
     [LibraryImport("user32", EntryPoint = "SetTimer")]
     internal static partial nuint SetTimer(nint hWnd, nuint nIDEvent, uint uElapse, nint lpTimerFunc);
 

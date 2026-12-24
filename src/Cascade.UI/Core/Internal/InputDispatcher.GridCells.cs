@@ -289,7 +289,7 @@ internal sealed partial class InputDispatcher
     }
 
     /// <summary>Starts editing a cell (a select or date column opens its popup instead), scrolled into view.</summary>
-    private void BeginGridCellEdit(ITabularDataNode tdn, int row, int col)
+    private bool BeginGridCellEdit(ITabularDataNode tdn, int row, int col)
     {
         if (openGridOverlay is not null && !ReferenceEquals(openGridOverlay, tdn))
         {
@@ -298,10 +298,14 @@ internal sealed partial class InputDispatcher
         }
 
         tdn.ScrollIntoView(row);
+        TabularRowGeometry.ScrollColumnIntoView(tdn, col);
         if (!tdn.BeginEdit(row, col))
         {
-            return;
+            return false;
         }
+
+        tdn.PointedColumn = col;
+        CaretResetTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
 
         if (tdn.IsSelectDropdownOpen || tdn.IsDatePopupOpen)
         {
@@ -309,6 +313,7 @@ internal sealed partial class InputDispatcher
         }
 
         RequestRepaint?.Invoke();
+        return true;
     }
 
     /// <summary>A printable character on a cell that is not being edited: start editing with it.</summary>
@@ -368,7 +373,11 @@ internal sealed partial class InputDispatcher
 
                 bool up = evt.Key == Key.Up || (shift && evt.Key is Key.Enter or Key.NumPadEnter);
                 bool batch = tdn.IsBatchEditEnabled && tdn.SelectedRowCount > 1;
-                tdn.CommitEdit();
+                if (!tdn.CommitEdit() && tdn.IsEditing)
+                {
+                    RequestRepaint?.Invoke();
+                    return true;
+                }
 
                 // An edit on a multi-row selection is a batch edit (possibly confirming in a dialog):
                 // keep the selection it applies to instead of moving on and collapsing it.
@@ -397,7 +406,12 @@ internal sealed partial class InputDispatcher
                     return true;
                 }
 
-                tdn.CommitEdit();
+                if (!tdn.CommitEdit() && tdn.IsEditing)
+                {
+                    RequestRepaint?.Invoke();
+                    return true;
+                }
+
                 if (!TabularCellNavigation.TryNextEditableCell(tdn, row, col, shift ? -1 : 1, out int nextRow, out int nextCol))
                 {
                     RequestRepaint?.Invoke();

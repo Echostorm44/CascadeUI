@@ -453,6 +453,7 @@ internal sealed class FrameOrchestrator : IDisposable
         SharedScheduler.Instance.Tick(deltaTime);
         overlays.Advance(deltaTime);
         InputDispatcher.FlushPendingChange();
+        InputDispatcher.Active?.EditIfPaused();
         Input.ScrollWhileDragging(deltaTime);
 
         // 2. Process dirty re-renders (depth-sorted). A changed window context marks its readers

@@ -1485,6 +1485,10 @@ internal sealed partial class InputDispatcher
             CaretResetTimestamp = Stopwatch.GetTimestamp();
             RequestRepaint?.Invoke();
         }
+        else if (isMouseDown && isCellEditorPressed)
+        {
+            DragInCellEditor(evt.X);
+        }
         else if (isMouseDown && FocusManager.FocusedElement is TextInput tiDrag && textInputBuffer != null)
         {
             // Drag to extend text selection in TextInput
@@ -1525,6 +1529,12 @@ internal sealed partial class InputDispatcher
         {
             FinishEyeDropper(dropper, take: true);
             isMouseDown = false;
+            return;
+        }
+
+        cellToEdit = null;
+        if (TryPressCellEditor(hitNode, evt))
+        {
             return;
         }
 
@@ -4226,6 +4236,12 @@ internal sealed partial class InputDispatcher
             NumberInputSelectAll = false;
         }
 
+        // As is what was typed in a cell.
+        if (previousFocus is ITabularDataNode { IsEditing: true } leavingTable && !ReferenceEquals(previousFocus, newFocus))
+        {
+            EndCellEdit(leavingTable);
+        }
+
         // A debounced change in the field being left is delivered now.
         FlushPendingChange(now: true);
 
@@ -5066,27 +5082,33 @@ internal sealed partial class InputDispatcher
 
         // Password fields paint one mask glyph per character; measure what is drawn.
         string drawn = ti.InputType == InputType.Password ? new string('●', buf.Length) : buf;
+        return PlaceInLine(drawn, TextInputMetrics.FontSize(theme), relX);
+    }
+
+    /// <summary>Between which characters of a line of text, drawn in the app's own typeface, a place across it is.</summary>
+    private static int PlaceInLine(string text, float fontSize, float x)
+    {
         string? fontPath = LayoutSolver.DefaultFontPath;
         if (string.IsNullOrEmpty(fontPath))
         {
-            return buf.Length;
+            return text.Length;
         }
-        var layout = TextLayoutEngine.Layout(drawn, new TextLayoutOptions
+        var layout = TextLayoutEngine.Layout(text, new TextLayoutOptions
         {
             FontPath = fontPath,
-            FontSize = TextInputMetrics.FontSize(theme),
+            FontSize = fontSize,
             MaxWidth = float.PositiveInfinity,
             MaxLines = 1,
             Overflow = TextOverflow.Clip,
         });
         if (layout.Lines.Count == 0)
         {
-            return buf.Length;
+            return text.Length;
         }
 
         var line = layout.Lines[0];
-        var hit = layout.HitTest(relX, line.Y + line.Height / 2f);
-        return Math.Clamp(hit.Offset + (hit.IsTrailingEdge ? 1 : 0), 0, buf.Length);
+        var hit = layout.HitTest(x, line.Y + line.Height / 2f);
+        return Math.Clamp(hit.Offset + (hit.IsTrailingEdge ? 1 : 0), 0, text.Length);
     }
 
     // ── Clipboard and selection helpers ────────────────────────────────
@@ -6048,10 +6070,7 @@ internal sealed partial class InputDispatcher
                     tdn.FilterCursorPos = tdn.GetColumnFilter(col).Length;
 
                     // Cancel any cell editing
-                    if (tdn.IsEditing)
-                    {
-                        tdn.CommitEdit();
-                    }
+                    EndCellEdit(tdn);
                 }
                 if (tdn is Node filterNode)
                 {
@@ -6108,6 +6127,12 @@ internal sealed partial class InputDispatcher
         float dataRelX = tdn.HasRowDetail ? relX - ExpandIndicatorWidth : relX;
         int col = HitTestTabularColumn(tdn, dataRelX, boundsWidth);
 
+        // The press has put the caret where it belongs.
+        if (tdn.IsEditing && tdn.EditingRow == row && tdn.EditingCol == col && tdn.EditorBounds.Width > 0f)
+        {
+            return;
+        }
+
         // Bool column click: toggle directly
         if (col >= 0 && tdn.IsBoolColumn(col) && tdn.IsColumnEditable(col))
         {
@@ -6119,8 +6144,14 @@ internal sealed partial class InputDispatcher
         // A click on a row that is selected already edits the cell (for all of them, if there are several), when the
         // cell can be edited. When it can't, the row becomes the only one selected.
         bool wasSelected = tdn.IsRowSelected(row);
+        bool wasOnlyRow = tdn.SelectedRowCount == 1;
         bool ctrl = lastMouseModifiers.HasFlag(ModifierKeys.Ctrl);
         bool shift = lastMouseModifiers.HasFlag(ModifierKeys.Shift);
+        bool wasEditing = tdn.IsEditing;
+        if (col >= 0)
+        {
+            tdn.PointedColumn = col;
+        }
 
         if (wasSelected && !ctrl && !shift && col >= 0 && tdn.IsColumnEditable(col) &&
             tdn.EditModeValue == GridEditMode.ClickToEdit)
@@ -6129,10 +6160,7 @@ internal sealed partial class InputDispatcher
             if (!(tdn.IsEditing && tdn.EditingRow == row && tdn.EditingCol == col))
             {
                 // Commit any current edit first
-                if (tdn.IsEditing)
-                {
-                    tdn.CommitEdit();
-                }
+                EndCellEdit(tdn);
 
                 // The clicked cell becomes the current cell (keyboard navigation continues from it).
                 if (tdn is ITabularCellGrid { CellNavigationEnabled: true } clickedCells)
@@ -6161,11 +6189,7 @@ internal sealed partial class InputDispatcher
         }
         else
         {
-            // Cancel any current edit
-            if (tdn.IsEditing)
-            {
-                tdn.CommitEdit();
-            }
+            EndCellEdit(tdn);
             // Close any DataGrid overlay
             if (openGridOverlay != null)
             {
@@ -6179,9 +6203,19 @@ internal sealed partial class InputDispatcher
             }
         }
 
-        if (lastMouseClickCount == 2 && !ctrl && !shift && tdn.CanActivateRows && !(col >= 0 && tdn.IsColumnEditable(col)))
+        bool isDoubleClick = lastMouseClickCount == 2 && !ctrl && !shift;
+        if (isDoubleClick && tdn.EditModeValue == GridEditMode.DoubleClick && TabularCellNavigation.IsEditableCell(tdn, col))
+        {
+            BeginGridCellEdit(tdn, row, col);
+        }
+        else if (isDoubleClick && tdn.CanActivateRows && (tdn.EditModeValue == GridEditMode.SecondClick || !(col >= 0 && tdn.IsColumnEditable(col))))
         {
             tdn.ActivateRow(row);
+        }
+        else if (tdn.EditModeValue == GridEditMode.SecondClick && lastMouseClickCount == 1 && wasSelected && wasOnlyRow && !wasEditing
+            && !ctrl && !shift && TabularCellNavigation.IsEditableCell(tdn, col) && !tdn.IsBoolColumn(col))
+        {
+            EditAfterPause(tdn, row, col);
         }
 
         // A click puts keyboard focus on the row, not on one of its actions.
@@ -6342,24 +6376,23 @@ internal sealed partial class InputDispatcher
                 return true;
 
             case Key.F2:
-                // F2 starts editing the selected row, first editable column
+                // The column that was clicked last, or else the first that can be edited.
+                if (tdn.SelectedRowIndex >= 0 && TabularCellNavigation.IsEditableCell(tdn, tdn.PointedColumn) && !tdn.IsBoolColumn(tdn.PointedColumn))
+                {
+                    return BeginGridCellEdit(tdn, tdn.SelectedRowIndex, tdn.PointedColumn);
+                }
+
                 if (tdn.SelectedRowIndex >= 0)
                 {
                     for (int c = 0; c < tdn.ColumnCount; c++)
                     {
-                        if (tdn.IsColumnEditable(c) && !tdn.IsBoolColumn(c))
+                        if (TabularCellNavigation.IsEditableCell(tdn, c) && !tdn.IsBoolColumn(c))
                         {
-                            tdn.BeginEdit(tdn.SelectedRowIndex, c);
-                            if (tdn.IsSelectDropdownOpen || tdn.IsDatePopupOpen)
-                            {
-                                openGridOverlay = tdn;
-                            }
-                            RequestRepaint?.Invoke();
-                            break;
+                            return BeginGridCellEdit(tdn, tdn.SelectedRowIndex, c);
                         }
                     }
                 }
-                return true;
+                return false;
 
             default:
                 return false;
@@ -6407,11 +6440,23 @@ internal sealed partial class InputDispatcher
             return handled;
         }
 
+        CaretResetTimestamp = Stopwatch.GetTimestamp();
+        if (tdn.Editor is { } editor && HandleCellEditorKey(tdn, editor, evt) is { } isHandled)
+        {
+            return isHandled;
+        }
+
         switch (evt.Key)
         {
             case Key.Enter:
+            case Key.NumPadEnter:
                 tdn.CommitEdit();
                 RequestRepaint?.Invoke();
+                return true;
+
+            case Key.Up:
+            case Key.Down:
+                EditNextRow(tdn, evt.Key == Key.Up ? -1 : 1);
                 return true;
 
             case Key.Escape:
@@ -6421,23 +6466,7 @@ internal sealed partial class InputDispatcher
 
             case Key.Tab:
             {
-                // Commit current edit and move to next editable column
-                int row = tdn.EditingRow;
-                int col = tdn.EditingCol;
-                tdn.CommitEdit();
-                // Find next editable column
-                for (int c = col + 1; c < tdn.ColumnCount; c++)
-                {
-                    if (tdn.IsColumnEditable(c) && !tdn.IsBoolColumn(c))
-                    {
-                        tdn.BeginEdit(row, c);
-                        RequestRepaint?.Invoke();
-                        return true;
-                    }
-                }
-                // No more editable columns, just commit
-                RequestRepaint?.Invoke();
-                return true;
+                return EditNextCell(tdn, evt.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);
             }
 
             case Key.Backspace:

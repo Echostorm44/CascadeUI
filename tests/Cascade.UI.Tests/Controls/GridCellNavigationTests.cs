@@ -553,6 +553,7 @@ public class GridCellNavigationTests
         var next = new DataGrid<Row>(grid.Items, grid.Columns).RowHeight(RowHeight);
         ITabularDataNode nextTdn = next;
         nextTdn.RestoreInteractionState(tdn.CaptureInteractionState());
+        nextTdn.AdoptEdit(tdn);
 
         await Assert.That(Current(next)).IsEqualTo("row2/Qty");
         await Assert.That(nextTdn.IsEditing).IsTrue();

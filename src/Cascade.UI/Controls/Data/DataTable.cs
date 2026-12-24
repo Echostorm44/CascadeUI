@@ -241,7 +241,37 @@ internal interface ITabularDataNode
     /// <summary>The cursor position within the edit buffer.</summary>
     int EditCursorPos { get; set; }
 
-    /// <summary>The edit mode (ClickToEdit, DoubleClick, AlwaysEditing).</summary>
+    /// <summary>The text being typed, its caret and its selection; null for a table that isn't edited.</summary>
+    LineEditor? Editor => null;
+
+    /// <summary>What is wrong with the text being typed, or null.</summary>
+    string? EditProblem => null;
+
+    /// <summary>The text the edit began with.</summary>
+    string EditStart => "";
+
+    /// <summary>What stands in the cell being edited while it is empty.</summary>
+    string EditPlaceholder => "";
+
+    /// <summary>Whether the edit is for several rows and asks before it writes them.</summary>
+    bool AsksBeforeCommit => false;
+
+    /// <summary>The text field in the cell being edited, from the table's corner, as last painted.</summary>
+    Rect EditorBounds { get => default; set { } }
+
+    /// <summary>How far the text being typed is moved left so that the caret can be seen.</summary>
+    float EditScroll { get => 0f; set { } }
+
+    /// <summary>The column clicked last, which F2 edits; -1 for none.</summary>
+    int PointedColumn { get => -1; set { } }
+
+    /// <summary>Has what was typed, pasted or deleted looked at: what may complete it, and what is wrong with it.</summary>
+    void AfterTyping(bool isAddition) { }
+
+    /// <summary>Continues an edit begun in the node this one takes the place of, if its row and column are still here, and keeps what can be undone.</summary>
+    void AdoptEdit(ITabularDataNode old) { }
+
+    /// <summary>The edit mode (ClickToEdit, DoubleClick, SecondClick, AlwaysEditing).</summary>
     GridEditMode EditModeValue { get; }
 
     /// <summary>Begins editing a cell. Returns true if editing started.</summary>

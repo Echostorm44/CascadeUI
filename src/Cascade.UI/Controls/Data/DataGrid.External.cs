@@ -96,7 +96,13 @@ public sealed partial class DataGrid<T>
     /// </summary>
     void ITabularDataNode.AdoptFilters(ITabularDataNode old)
     {
-        if (!filterRowEnabled || old is not DataGrid<T> before)
+        if (old is not DataGrid<T> before)
+        {
+            return;
+        }
+
+        pointedColumn = before.pointedColumn;
+        if (!filterRowEnabled)
         {
             return;
         }

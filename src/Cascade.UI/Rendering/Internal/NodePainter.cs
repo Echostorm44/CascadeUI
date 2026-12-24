@@ -317,7 +317,7 @@ internal sealed partial class NodePainter
         HasActiveChartAnimations = false;
         HasActiveToasts = false;
         HasActiveContinuousCanvases = false;
-        ControlStateAnimator.ReducedMotion = theme.Motion.ReducedMotion;
+        ControlStateAnimator.ReducedMotion = theme.Motion.ReducedMotion || SystemMotion.IsReduced;
         ControlStateAnimator.BeginFrame();
         ChartAnimationTracker.BeginFrame();
         TickPerTypeFrame();

@@ -2,11 +2,15 @@ using System.Runtime.InteropServices;
 
 namespace Cascade.UI;
 
-/// <summary>Reads the user's caret blink time and blink timeout into <see cref="CaretSettings"/>, and how fast they double-click.</summary>
+/// <summary>
+/// Reads the user's caret blink time and blink timeout into <see cref="CaretSettings"/>, how fast they double-click, and
+/// whether they want things to move (<see cref="SystemMotion"/>).
+/// </summary>
 internal static partial class Win32CaretSettings
 {
     private const uint Infinite = 0xFFFFFFFF;
     private const uint SpiGetCaretTimeout = 0x2022;
+    private const uint SpiGetClientAreaAnimation = 0x1042;
 
     /// <summary>Reads the settings. Called at startup and on <c>WM_SETTINGCHANGE</c>.</summary>
     internal static void Refresh()
@@ -32,6 +36,15 @@ internal static partial class Win32CaretSettings
 
         CaretSettings.Set(halfPeriod, timeoutMs);
         InputDispatcher.DoubleClickPause = Win32.GetDoubleClickTime();
+
+        // "Animation effects" in the settings, under Accessibility. If it can't be read, things move.
+        uint isAnimated = 1;
+        if (!SystemParametersInfoW(SpiGetClientAreaAnimation, 0, ref isAnimated, 0))
+        {
+            DebugLogFailure("SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)");
+            isAnimated = 1;
+        }
+        SystemMotion.IsReduced = isAnimated == 0;
     }
 
     private static void DebugLogFailure(string call)

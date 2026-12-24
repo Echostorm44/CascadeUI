@@ -7,8 +7,8 @@ namespace Cascade.UI;
 public record MotionSet
 {
     /// <summary>
-    /// When true, <see cref="Transition.None"/> is substituted globally for all transitions.
-    /// Read from OS accessibility settings — not set by developer.
+    /// When true, nothing moves with this theme: what would, is at its end at once. The same is done
+    /// under every theme while the user has animations turned off in the system's settings.
     /// </summary>
     public bool ReducedMotion { get; init; }
 

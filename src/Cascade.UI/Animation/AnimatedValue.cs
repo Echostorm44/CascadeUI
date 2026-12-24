@@ -58,13 +58,14 @@ public sealed class AnimatedValue<T>
 
     /// <summary>
     /// Sets a new target. Animation starts immediately from Current,
-    /// blending from current velocity (default interruption handling).
+    /// blending from current velocity (default interruption handling). With animations turned off in
+    /// the system's settings the value is at its target at once, and <see cref="Completed"/> is raised.
     /// </summary>
     public void AnimateTo(T target, AnimationModel? model = null)
     {
         var effectiveModel = model ?? defaultModel ?? AnimationModel.Spring.Standard;
 
-        if (effectiveModel.IsNoneModel)
+        if (effectiveModel.IsNoneModel || SystemMotion.IsReduced)
         {
             SnapTo(target);
             return;

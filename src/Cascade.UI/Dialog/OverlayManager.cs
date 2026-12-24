@@ -642,7 +642,7 @@ internal sealed class OverlayManager
     /// <summary>The model an overlay animates in (<paramref name="entering"/>) or out with.</summary>
     internal static AnimationModel ResolveModel(OverlayEntry entry, bool entering)
     {
-        if (entry.Animation == DialogAnimationKind.None || ControlStateAnimator.ReducedMotion || ThemeSwitcher.Current.Motion.ReducedMotion)
+        if (entry.Animation == DialogAnimationKind.None || ControlStateAnimator.ReducedMotion || SystemMotion.IsReduced || ThemeSwitcher.Current.Motion.ReducedMotion)
         {
             return AnimationModel.None;
         }

@@ -3648,8 +3648,9 @@ internal sealed partial class InputDispatcher
         // TextInput character input — route typed characters, backspace, delete
         if (focusedNode is TextInput textInput && !textInput.IsDisabled && !textInput.IsReadOnly)
         {
-            if (HandleTextInputKey(textInput, evt))
+            if (TypeInto(textInput, evt))
             {
+                RequestRepaint?.Invoke();
                 return;
             }
         }
@@ -3698,8 +3699,9 @@ internal sealed partial class InputDispatcher
         // TextArea character input — multi-line, Enter inserts newline
         if (focusedNode is TextArea taInput && !taInput.IsDisabled && !taInput.IsReadOnly)
         {
-            if (HandleTextAreaKey(taInput, evt))
+            if (TypeInto(taInput, evt))
             {
+                RequestRepaint?.Invoke();
                 return;
             }
         }
@@ -3800,6 +3802,13 @@ internal sealed partial class InputDispatcher
             // focused, so refresh the buffer from the (possibly new) bound value or
             // the change would not appear until focus leaves.
             ResyncFocusedEditBuffer();
+            RequestRepaint?.Invoke();
+            return;
+        }
+
+        // A menu's own Undo comes first: an app that has one undoes typing too.
+        if (UndoTyping(focusedNode, evt))
+        {
             RequestRepaint?.Invoke();
             return;
         }
@@ -7516,12 +7525,9 @@ internal sealed partial class InputDispatcher
         switch (host)
         {
             case TextInput input:
-                textInputBuffer = item.Text;
-                ActiveEditBuffer = item.Text;
-                TextInputCaretIndex = item.Text.Length;
-                TextInputSelectionAnchor = TextInputCaretIndex;
-                input.Value.OnChange(item.Text);
-                RaiseOnChange(input.OnChangeHandler, input.DebounceDelay, item.Text);
+                TextState typed = StateOf(input);
+                PutState(input, new TextState(item.Text, item.Text.Length, item.Text.Length));
+                HistoryOfFocused().Note(typed, StateOf(input));
                 break;
             case TagInput tags:
                 tags.AddTag(item.Text);

@@ -30,6 +30,15 @@ public static class FocusManager
         }
     }
 
+    /// <summary>
+    /// Whether what has the focus takes letters: a text field of any kind, a number, a cell being edited. An app whose
+    /// shortcuts are keys that type (Space, a letter), or keys that edit text (Ctrl+Z), leaves them alone meanwhile.
+    /// </summary>
+    public static bool IsTyping => InputDispatcher.IsCaretActive || FocusedElement is INumberInput or IComboboxNode;
+
+    /// <summary>Goes up whenever the focus goes to another node, and not when a new view takes the place of the focused one.</summary>
+    internal static int Moves { get; private set; }
+
     // The first AutoFocus / InitialFocus target laid out this frame; focused after layout.
     private static Node? pendingMountFocus;
     private static INodeRefInternal? pendingMountFocusRef;
@@ -80,6 +89,7 @@ public static class FocusManager
         {
             previous = focusedElement;
             focusedElement = node;
+            Moves += ReferenceEquals(previous, node) ? 0 : 1;
             RegisterFocusableUnsafe(node);
         }
 
@@ -102,6 +112,7 @@ public static class FocusManager
         {
             previous = focusedElement;
             focusedElement = null;
+            Moves++;
         }
 
         NotifyFocusChanged(previous, false);
@@ -166,6 +177,7 @@ public static class FocusManager
         {
             previous = focusedElement;
             focusedElement = node;
+            Moves += ReferenceEquals(previous, node) ? 0 : 1;
             RegisterFocusableUnsafe(node);
         }
 
@@ -181,6 +193,7 @@ public static class FocusManager
         lock (focusLock)
         {
             focusedElement = null;
+            Moves++;
             focusableNodes.Clear();
             registrationCounter = 0;
         }

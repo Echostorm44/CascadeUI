@@ -164,6 +164,27 @@ internal static class NodeTreeWalker
                 });
                 return true;
 
+            case "double_click":
+                for (int click = 1; click <= 2; click++)
+                {
+                    inputDispatcher.HandleMouseEvent(new NativeMouseEvent
+                    {
+                        Type = NativeMouseEventType.MouseDown,
+                        X = centerX, Y = centerY,
+                        Button = NativeMouseButton.Left,
+                        ClickCount = click,
+                        Modifiers = modifiers,
+                    });
+                    inputDispatcher.HandleMouseEvent(new NativeMouseEvent
+                    {
+                        Type = NativeMouseEventType.MouseUp,
+                        X = centerX, Y = centerY,
+                        Button = NativeMouseButton.Left,
+                        Modifiers = modifiers,
+                    });
+                }
+                return true;
+
             case "middle_click":
                 inputDispatcher.HandleMouseEvent(new NativeMouseEvent
                 {

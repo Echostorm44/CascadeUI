@@ -329,14 +329,14 @@ internal static class McpToolRegistry
 
         new(
             Name: "cascade_simulate_interaction",
-            Description: "Simulate user interaction: hover, click, press, release, focus, blur, right_click, middle_click, drag. " +
+            Description: "Simulate user interaction: hover, click, press, release, focus, blur, double_click, right_click, middle_click, drag. " +
                          "For drag: use start_x/start_y (node-relative), delta_x/delta_y or end_x/end_y, and steps. " +
                          "Use x/y to click at specific coordinates (e.g. overlay popups); they are in the returned " +
                          "screenshot's pixel space by default, so a point read off a screenshot can be clicked " +
                          "directly (coord_space=\"logical\" for raw logical coordinates). " +
                          "Frame-synchronous: the response includes presented_frame and timed_out — " +
                          "timed_out=true means nothing repainted within ~2s (no sleep needed before screenshots).",
-            InputSchemaJson: """{"type":"object","properties":{"node_id":{"type":"string"},"interaction":{"type":"string","enum":["hover","click","press","release","focus","blur","right_click","middle_click","unhover","drag"]},"x":{"type":"number"},"y":{"type":"number"},"coord_space":{"type":"string","enum":["screenshot","logical"],"default":"screenshot","description":"Coordinate space for x/y: returned-screenshot pixels (default) or raw logical/input pixels"},"start_x":{"type":"number"},"start_y":{"type":"number"},"end_x":{"type":"number"},"end_y":{"type":"number"},"delta_x":{"type":"number"},"delta_y":{"type":"number"},"steps":{"type":"integer","default":5},"ctrl":{"type":"boolean","description":"Hold Ctrl for a click, right_click, press, release or hover (e.g. Ctrl+click to add a row to a selection)"},"shift":{"type":"boolean","description":"Hold Shift for a click, right_click, press, release or hover (e.g. Shift+click to extend a selection)"},"alt":{"type":"boolean","description":"Hold Alt for a click, right_click, press, release or hover"},"wait_frames":{"type":"integer","default":1,"description":"How many new presented frames to wait for before responding (1-240)"},"window":{"type":"string","description":"Interact with another of the app's windows by id (see cascade_list_windows), e.g. tray-menu; node_id is then not used and x/y are that window's screenshot pixels (hover, click, right_click, press, release, unhover)"}},"required":["interaction"]}""",
+            InputSchemaJson: """{"type":"object","properties":{"node_id":{"type":"string"},"interaction":{"type":"string","enum":["hover","click","press","release","focus","blur","double_click","right_click","middle_click","unhover","drag"]},"x":{"type":"number"},"y":{"type":"number"},"coord_space":{"type":"string","enum":["screenshot","logical"],"default":"screenshot","description":"Coordinate space for x/y: returned-screenshot pixels (default) or raw logical/input pixels"},"start_x":{"type":"number"},"start_y":{"type":"number"},"end_x":{"type":"number"},"end_y":{"type":"number"},"delta_x":{"type":"number"},"delta_y":{"type":"number"},"steps":{"type":"integer","default":5},"ctrl":{"type":"boolean","description":"Hold Ctrl for a click, right_click, press, release or hover (e.g. Ctrl+click to add a row to a selection)"},"shift":{"type":"boolean","description":"Hold Shift for a click, right_click, press, release or hover (e.g. Shift+click to extend a selection)"},"alt":{"type":"boolean","description":"Hold Alt for a click, right_click, press, release or hover"},"wait_frames":{"type":"integer","default":1,"description":"How many new presented frames to wait for before responding (1-240)"},"window":{"type":"string","description":"Interact with another of the app's windows by id (see cascade_list_windows), e.g. tray-menu; node_id is then not used and x/y are that window's screenshot pixels (hover, click, right_click, press, release, unhover)"}},"required":["interaction"]}""",
             DebugOnly: true,
             RawResponse: false,
             RequiresLiveInstance: true,
@@ -429,6 +429,24 @@ internal static class McpToolRegistry
                     ConstantArguments: new Dictionary<string, JsonNode>
                     {
                         ["interaction"] = "release",
+                    }),
+                new McpCliVerbSpec(
+                    Verb: "double-click",
+                    HelpSummary: "Simulate a double-click on a node, as Windows reports one (use --x/--y for a point)",
+                    Positionals:
+                    [
+                        new CliPositionalMapping("node_id", CliValueKind.String),
+                    ],
+                    Options:
+                    [
+                        new CliOptionMapping("--x", "x", CliValueKind.Double),
+                        new CliOptionMapping("--y", "y", CliValueKind.Double),
+                        new CliOptionMapping("--coord-space", "coord_space", CliValueKind.String),
+                        new CliOptionMapping("--wait-frames", "wait_frames", CliValueKind.Int),
+                    ],
+                    ConstantArguments: new Dictionary<string, JsonNode>
+                    {
+                        ["interaction"] = "double_click",
                     }),
                 new McpCliVerbSpec(
                     Verb: "middle-click",

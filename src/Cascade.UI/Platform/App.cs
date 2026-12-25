@@ -369,7 +369,7 @@ public static class App
 
         window.DpiChanged = (newDpi) =>
         {
-            orchestrator.PixelRatio = newDpi / 96.0f;
+            orchestrator.PixelRatio = window.DpiScale;
         };
 
         window.FilesDropped = (files) =>
@@ -423,11 +423,12 @@ public static class App
                     frameClock.FrameHandled();
                 }
             }
-            else if (msg == Win32.WM_SETTINGCHANGE)
+            else if (msg is Win32.WM_SETTINGCHANGE or Win32.WM_SYSCOLORCHANGE)
             {
                 // The caret blink rate or timeout may have changed; a blinking caret picks it up on its next frame.
                 Win32CaretSettings.Refresh();
                 ThemeSwitcher.FollowSystem();
+                window.FollowTextScale();
                 orchestrator.Input.RequestRepaint?.Invoke();
             }
             else if (msg == Win32.WM_HOTKEY)

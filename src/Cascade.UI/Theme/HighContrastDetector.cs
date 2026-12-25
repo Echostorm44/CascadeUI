@@ -12,8 +12,7 @@ public static class HighContrastDetector
     /// <summary>
     /// Whether the OS has high-contrast mode enabled.
     /// Checks the OS preference, or returns the manual override if set.
-    /// Note: actual OS detection requires the native backend. Without it,
-    /// returns false unless manually overridden.
+    /// Known on Windows; elsewhere it is false unless manually overridden.
     /// </summary>
     public static bool IsHighContrastEnabled
     {
@@ -48,10 +47,6 @@ public static class HighContrastDetector
 
     private static bool DetectOsHighContrast()
     {
-        // Native backend will provide actual OS detection.
-        // Windows: SystemParametersInfo(SPI_GETHIGHCONTRAST)
-        // macOS: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        // Linux: GTK accessibility settings
-        return false;
+        return SystemContrast.Read() is not null;
     }
 }

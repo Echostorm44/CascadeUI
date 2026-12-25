@@ -101,6 +101,16 @@ public abstract class CascadeTheme
     /// </summary>
     public virtual ColorSet? HighContrastDarkColors => null;
 
+    /// <summary>
+    /// This theme in the colours of the contrast theme that the user has turned on in the system. The
+    /// built-in themes return a new instance. A theme that is not made for it (or a subclass of a built-in
+    /// one that doesn't override this) returns itself, and keeps its own colours.
+    /// </summary>
+    public virtual CascadeTheme WithContrast(ColorSet colors)
+    {
+        return this;
+    }
+
     // ── Window material ─────────────────────────────────────────────────
 
     /// <summary>
@@ -164,7 +174,7 @@ public abstract class CascadeTheme
     /// <summary>Radio button theme tokens.</summary>
     public RadioTheme Radio => cachedRadio ??= CreateRadio();
     /// <summary>Toggle (switch) theme tokens.</summary>
-    public ToggleTheme Toggle => cachedToggle ??= CreateToggle();
+    public ToggleTheme Toggle => cachedToggle ??= Colors.IsSystemContrast ? SystemContrast.Toggle(CreateToggle(), Colors) : CreateToggle();
     /// <summary>Tooltip theme tokens.</summary>
     public TooltipTheme Tooltip => cachedTooltip ??= CreateTooltip();
     /// <summary>Dialog theme tokens.</summary>

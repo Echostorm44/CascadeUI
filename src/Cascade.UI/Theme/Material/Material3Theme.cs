@@ -11,6 +11,7 @@ namespace Cascade.UI;
 public class Material3Theme : CascadeTheme
 {
     private readonly ThemeMode mode;
+    private readonly ColorSet? contrast;
 
     /// <summary>
     /// Creates a new Material 3 theme instance.
@@ -34,11 +35,20 @@ public class Material3Theme : CascadeTheme
             return this;
         }
 
-        return new Material3Theme(mode);
+        return new Material3Theme(mode, contrast);
     }
 
     /// <inheritdoc />
-    public override ColorSet Colors => mode == ThemeMode.Dark ? DarkColors : LightColors;
+    public override CascadeTheme WithContrast(ColorSet colors) => GetType() == typeof(Material3Theme) ? new Material3Theme(mode, colors) : this;
+
+    private Material3Theme(ThemeMode mode, ColorSet? contrast)
+        : this(mode)
+    {
+        this.contrast = contrast;
+    }
+
+    /// <inheritdoc />
+    public override ColorSet Colors => contrast ?? (mode == ThemeMode.Dark ? DarkColors : LightColors);
     // ThemeMode.System resolves to Light until platform preference detection is available.
     // The platform layer will provide system mode resolution via PlatformServices.
 

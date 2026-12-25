@@ -6,6 +6,9 @@ namespace Cascade.UI;
 /// </summary>
 public record ColorSet
 {
+    /// <summary>Whether these are the few colours of the system's contrast theme, where one colour stands for several things.</summary>
+    internal bool IsSystemContrast { get; init; }
+
     /// <summary>Primary interactive color — buttons, links, focus rings.</summary>
     public required ColorValue Primary { get; init; }
 

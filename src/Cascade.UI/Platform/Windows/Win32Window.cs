@@ -29,6 +29,12 @@ internal sealed class Win32Window : IDisposable
     private WindowStyle windowStyle;
     private bool disposed;
     private uint currentDpi = 96;
+    private float textScale = 1f;
+    private nint textScaleMonitor;
+
+    /// <summary>The client size that must fit a screen when text is larger, for a window that names no smallest size.</summary>
+    private const float SmallestWidth = 640;
+    private const float SmallestHeight = 480;
     private bool trackingMouse;
 
     // Cursor override state for interactive controls (e.g. SplitView divider).
@@ -102,7 +108,11 @@ internal sealed class Win32Window : IDisposable
 
     internal uint Dpi => currentDpi;
 
-    internal float DpiScale => currentDpi / 96.0f;
+    /// <summary>
+    /// Physical pixels in a logical one: the monitor's scale, and how much larger the user wants text
+    /// (Windows' "Text size"). Everything grows with the text, so that nothing is cut off.
+    /// </summary>
+    internal float DpiScale => currentDpi / 96.0f * textScale;
 
     internal bool IsMinimized => handle != 0 && Win32.IsIconic(handle);
 
@@ -175,6 +185,75 @@ internal sealed class Win32Window : IDisposable
     {
         minimumWidth = Math.Max(0, width);
         minimumHeight = Math.Max(0, height);
+        FollowTextScale();
+    }
+
+    /// <summary>
+    /// As large as the user wants text, but no larger than lets the window at its smallest size fit
+    /// the screen it is on.
+    /// </summary>
+    private float FittingTextScale()
+    {
+        float wanted = SystemTextScale.Factor;
+        if (wanted <= 1f || handle == 0)
+        {
+            return 1f;
+        }
+
+        Win32.MONITORINFO info = new() { cbSize = (uint)Marshal.SizeOf<Win32.MONITORINFO>() };
+        if (!Win32.GetMonitorInfoW(Win32.MonitorFromWindow(handle, Win32.MONITOR_DEFAULTTONEAREST), ref info))
+        {
+            return 1f;
+        }
+
+        Win32.RECT frame = new();
+        AdjustForFrame(ref frame);
+        float monitorScale = currentDpi / 96.0f;
+        float fitsAcross = (info.rcWork.right - info.rcWork.left - (frame.right - frame.left)) / (monitorScale * (minimumWidth > 0 ? minimumWidth : SmallestWidth));
+        float fitsDown = (info.rcWork.bottom - info.rcWork.top - (frame.bottom - frame.top)) / (monitorScale * (minimumHeight > 0 ? minimumHeight : SmallestHeight));
+        return Math.Clamp(Math.Min(fitsAcross, fitsDown), 1f, wanted);
+    }
+
+    /// <summary>
+    /// Looks at the size of text the user wants again. The window keeps its size on the screen (only a
+    /// smallest size that has grown makes it larger), and what is in it is laid out anew.
+    /// </summary>
+    internal void FollowTextScale()
+    {
+        float scale = FittingTextScale();
+        if (handle == 0 || MathF.Abs(scale - textScale) < 0.005f)
+        {
+            return;
+        }
+
+        textScale = scale;
+        if (Win32.IsIconic(handle))
+        {
+            // It is laid out when it is shown again, as its size changes then.
+            DpiChanged?.Invoke(currentDpi);
+            return;
+        }
+
+        Win32.GetClientRect(handle, out Win32.RECT before);
+        if (!Win32.IsZoomed(handle))
+        {
+            Win32.RECT smallest = new()
+            {
+                right = Math.Max(before.right, (int)MathF.Ceiling(minimumWidth * DpiScale)),
+                bottom = Math.Max(before.bottom, (int)MathF.Ceiling(minimumHeight * DpiScale)),
+            };
+            AdjustForFrame(ref smallest);
+            Win32.SetWindowPos(handle, 0, 0, 0, smallest.right - smallest.left, smallest.bottom - smallest.top,
+                Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+        }
+
+        // The same client size sends no WM_SIZE, but holds less than before.
+        Win32.GetClientRect(handle, out Win32.RECT after);
+        if (after.right == before.right && after.bottom == before.bottom)
+        {
+            SizeChanged?.Invoke(after.right, after.bottom);
+        }
+        DpiChanged?.Invoke(currentDpi);
     }
 
     internal Rect ClientBounds
@@ -262,6 +341,9 @@ internal sealed class Win32Window : IDisposable
             SizeChanged?.Invoke(clientAfter.right - clientAfter.left, clientAfter.bottom - clientAfter.top);
         }
         DpiChanged?.Invoke(newDpi);
+
+        // Another screen may have room for larger or only for smaller text.
+        FollowTextScale();
     }
 
     /// <summary>
@@ -419,10 +501,12 @@ internal sealed class Win32Window : IDisposable
             currentDpi = forced;
         }
 
-        // If the monitor DPI differs from system DPI, resize to correct physical dimensions.
-        if (currentDpi != systemDpi)
+        textScale = FittingTextScale();
+
+        // If the monitor DPI differs from system DPI, or text is larger, resize to correct physical dimensions.
+        if (currentDpi != systemDpi || textScale != 1f)
         {
-            float actualScale = currentDpi / 96.0f;
+            float actualScale = DpiScale;
             int correctPhysicalW = (int)(width * actualScale);
             int correctPhysicalH = (int)(height * actualScale);
 
@@ -1320,6 +1404,18 @@ internal sealed class Win32Window : IDisposable
                 return 0;
             }
 
+            case Win32.WM_MOVE:
+            {
+                // How large text may be depends on the room of the screen the window is on.
+                nint monitor = Win32.MonitorFromWindow(handle, Win32.MONITOR_DEFAULTTONEAREST);
+                if (monitor != textScaleMonitor)
+                {
+                    textScaleMonitor = monitor;
+                    FollowTextScale();
+                }
+                break;
+            }
+
             case Win32.WM_DROPFILES:
             {
                 // wParam is an HDROP. Enumerate the dropped paths, then release it.
@@ -1456,6 +1552,7 @@ internal sealed class Win32Window : IDisposable
             case Win32.WM_TRAYICON:
             case Win32.WM_DISPATCH:
             case Win32.WM_FRAME:
+            case Win32.WM_SYSCOLORCHANGE:
             case Win32.WM_SETTINGCHANGE:
             {
                 MessageReceived?.Invoke(msg, wParam, lParam);

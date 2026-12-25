@@ -27,6 +27,13 @@ public static class ThemeSwitcher
     /// <summary>The applied theme that goes with the system, whose light or dark self is current; or null.</summary>
     private static CascadeTheme? followsSystem;
     private static bool useHighContrast;
+
+    /// <summary>The theme that was applied, before the system's contrast colours were put on it.</summary>
+    private static CascadeTheme applied = currentTheme;
+
+    /// <summary>The system's contrast colours, while the current theme is in them.</summary>
+    private static ColorSet? contrast;
+    private static bool isContrastDark;
     private static volatile int version;
     private static readonly List<Action> listeners = [];
 
@@ -66,7 +73,7 @@ public static class ThemeSwitcher
         {
             lock (syncLock)
             {
-                return isDarkMode;
+                return contrast is null ? isDarkMode : isContrastDark;
             }
         }
     }
@@ -81,7 +88,7 @@ public static class ThemeSwitcher
         {
             lock (syncLock)
             {
-                return useHighContrast;
+                return useHighContrast || contrast is not null;
             }
         }
     }
@@ -106,14 +113,28 @@ public static class ThemeSwitcher
                 isDarkMode = isSystemDark;
             }
 
-            currentTheme = resolved;
+            applied = resolved;
+            PutOnContrast(SystemContrast.Read());
             version++;
             snapshot = [.. listeners];
         }
         NotifyListeners(snapshot);
     }
 
-    /// <summary>Looks at the system's setting again, for a theme that follows it. Does nothing when it is the same.</summary>
+    /// <summary>Called with the lock held.</summary>
+    private static void PutOnContrast(ColorSet? colors)
+    {
+        CascadeTheme inContrast = colors is null ? applied : applied.WithContrast(colors);
+        // A theme that has no such colours stays as it is, and so does all that is drawn beside it.
+        contrast = ReferenceEquals(inContrast, applied) ? null : colors;
+        isContrastDark = contrast is not null && SystemContrast.IsDark(contrast);
+        currentTheme = inContrast;
+    }
+
+    /// <summary>
+    /// Looks at the system's settings again: light or dark, for a theme that follows it, and the
+    /// contrast theme. Does nothing when they are the same.
+    /// </summary>
     internal static void FollowSystem()
     {
         CascadeTheme? follower;
@@ -127,7 +148,26 @@ public static class ThemeSwitcher
         if (follower is not null && SystemAppearance.IsDark != wasDark)
         {
             Apply(follower);
+            return;
         }
+
+        List<Action> snapshot;
+        ColorSet? colors = SystemContrast.Read();
+        lock (syncLock)
+        {
+            ColorSet? before = contrast;
+            CascadeTheme themeBefore = currentTheme;
+            PutOnContrast(colors);
+            if (before == contrast)
+            {
+                currentTheme = themeBefore;
+                return;
+            }
+
+            version++;
+            snapshot = [.. listeners];
+        }
+        NotifyListeners(snapshot);
     }
 
     /// <summary>
@@ -187,6 +227,11 @@ public static class ThemeSwitcher
         {
             lock (syncLock)
             {
+                if (contrast is not null)
+                {
+                    return contrast;
+                }
+
                 if (useHighContrast)
                 {
                     var hc = isDarkMode
@@ -229,7 +274,8 @@ public static class ThemeSwitcher
     {
         lock (syncLock)
         {
-            currentTheme = new FluentTheme();
+            currentTheme = applied = new FluentTheme();
+            contrast = null;
             isDarkMode = false;
             useHighContrast = false;
             followsSystem = null;

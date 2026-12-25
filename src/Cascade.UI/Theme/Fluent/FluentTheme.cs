@@ -11,6 +11,7 @@ namespace Cascade.UI;
 public class FluentTheme : CascadeTheme
 {
     private readonly ThemeMode mode;
+    private readonly ColorSet? contrast;
 
     /// <summary>
     /// Creates a new Fluent theme instance.
@@ -34,11 +35,20 @@ public class FluentTheme : CascadeTheme
             return this;
         }
 
-        return new FluentTheme(mode);
+        return new FluentTheme(mode, contrast);
     }
 
     /// <inheritdoc />
-    public override ColorSet Colors => mode == ThemeMode.Dark ? DarkColors : LightColors;
+    public override CascadeTheme WithContrast(ColorSet colors) => GetType() == typeof(FluentTheme) ? new FluentTheme(mode, colors) : this;
+
+    private FluentTheme(ThemeMode mode, ColorSet? contrast)
+        : this(mode)
+    {
+        this.contrast = contrast;
+    }
+
+    /// <inheritdoc />
+    public override ColorSet Colors => contrast ?? (mode == ThemeMode.Dark ? DarkColors : LightColors);
     // ThemeMode.System resolves to Light until platform preference detection is available.
     // The platform layer will provide system mode resolution via PlatformServices.
 

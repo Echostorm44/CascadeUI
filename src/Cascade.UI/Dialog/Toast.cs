@@ -108,6 +108,12 @@ public static class Toast
         {
             activeToasts.Add(entry);
         }
+
+        // It is gone before anyone could find it who can't see it.
+        if (options.Message.Length > 0)
+        {
+            Accessibility.Announce(options.Message, options.Type == ToastType.Error ? AnnouncePriority.High : AnnouncePriority.Normal);
+        }
         RequestFrame();
     }
 

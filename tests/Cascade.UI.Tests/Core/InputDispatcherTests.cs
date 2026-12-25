@@ -783,6 +783,49 @@ public class InputDispatcherTests
         await Assert.That(FocusManager.FocusedElement).IsSameReferenceAs(last);
     }
 
+    private sealed record Song(string Title);
+
+    [Test]
+    public async Task Tab_ReachesTablesAndSelectableLists_ThatHaveRows()
+    {
+        IReadOnlyList<Song> songs = [new("So What"), new("Teardrop")];
+        DataGrid<Song> Grid(IReadOnlyList<Song> rows) =>
+            new DataGrid<Song>(new Bindable<IReadOnlyList<Song>>(rows, _ => { }), [DataGridColumn<Song>.Text("Title", s => s.Title, (_, _) => { })]).CellSelection(CellSelectionMode.RowOnly);
+
+        var first = new TextInput(new Bindable<string>("", _ => { }));
+        var empty = Grid([]);
+        var grid = Grid(songs);
+        var list = new ListView<Song>(songs, s => new Label(s.Title), SelectionMode.Single, selected: new Bindable<Song>(songs[0], _ => { }));
+        var shown = new ListView<Song>(songs, s => new Label(s.Title), SelectionMode.None);
+        var results = new ListView<Song>(songs, s => new Label(s.Title), SelectionMode.Single, selected: new Bindable<Song>(songs[0], _ => { })).FocusOnClick(false);
+        var skipped = Grid(songs).Focusable(TabIndex.Skip);
+
+        dispatcher.SetRoot(new Column(children: [first, empty, grid, shown, results, skipped, list]));
+        FocusManager.RequestFocus(first);
+
+        PressTab();
+        await Assert.That(FocusManager.FocusedElement).IsSameReferenceAs(grid);
+        await Assert.That(FocusManager.LastFocusWasKeyboard).IsTrue();
+        PressTab();
+        await Assert.That(FocusManager.FocusedElement).IsSameReferenceAs(list);
+        PressTab();
+        await Assert.That(FocusManager.FocusedElement).IsSameReferenceAs(first);
+    }
+
+    [Test]
+    public async Task Tab_SkipsWhatIsInsideSomethingInvisible()
+    {
+        var first = new TextInput(new Bindable<string>("", _ => { }));
+        var hidden = new TextInput(new Bindable<string>("", _ => { }));
+        var last = new TextInput(new Bindable<string>("", _ => { }));
+
+        dispatcher.SetRoot(new Column(children: [first, new Row(children: [hidden]).Visible(false), last]));
+        FocusManager.RequestFocus(first);
+
+        PressTab();
+        await Assert.That(FocusManager.FocusedElement).IsSameReferenceAs(last);
+    }
+
     [Test]
     public async Task Tab_WrapsAroundToFirstControl()
     {

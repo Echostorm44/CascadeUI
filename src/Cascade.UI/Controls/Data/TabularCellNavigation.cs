@@ -163,6 +163,29 @@ internal static class TabularCellNavigation
     }
 
     /// <summary>
+    /// The column whose tick box is the row's own, in a grid whose rows are what is selected
+    /// (<see cref="CellSelectionMode.RowOnly"/>): the first yes-or-no one that can be changed, or -1. No key goes to its
+    /// cell, so Space on the row ticks it.
+    /// </summary>
+    internal static int TickColumn(ITabularDataNode tdn)
+    {
+        if (tdn is not ITabularCellGrid { CellNavigationEnabled: false })
+        {
+            return -1;
+        }
+
+        for (int c = 0; c < tdn.ColumnCount; c++)
+        {
+            if (tdn.IsBoolColumn(c) && IsEditableCell(tdn, c))
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
     /// The next editable cell after (<paramref name="row"/>, <paramref name="col"/>) in reading
     /// order — rightwards along the row, then on to the next row on screen — or before it when
     /// <paramref name="direction"/> is -1 (Shift+Tab). Rows follow <see cref="TabularNavigation"/>,

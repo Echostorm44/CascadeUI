@@ -285,7 +285,7 @@ public class AppleTheme : CascadeTheme
         LabelGap    = 8,
         CheckAnimation = CheckAnimation.PathDraw(Duration.Ms(150)),
 
-        FocusRingColor  = Colors.Focus.Opacity(0.25f),
+        FocusRingColor  = Colors.Focus,
         FocusRingWidth  = 3,
         DisabledOpacity = 0.38f,
 
@@ -307,7 +307,7 @@ public class AppleTheme : CascadeTheme
         LabelStyle = Typography.Body,
         LabelGap   = 8,
 
-        FocusRingColor  = Colors.Focus.Opacity(0.25f),
+        FocusRingColor  = Colors.Focus,
         FocusRingWidth  = 3,
         DisabledOpacity = 0.38f,
 
@@ -338,7 +338,7 @@ public class AppleTheme : CascadeTheme
         LabelGap      = 10,
         LabelPosition = ToggleLabelPosition.Left,
 
-        FocusRingColor  = Colors.Focus.Opacity(0.25f),
+        FocusRingColor  = Colors.Focus,
         FocusRingWidth  = 3,
         DisabledOpacity = 0.38f,
     };
@@ -463,7 +463,7 @@ public class AppleTheme : CascadeTheme
         IndicatorTransition = Motion.Default,
 
         HoverBackground = Colors.SurfaceAlt,
-        FocusRingColor  = Colors.Focus.Opacity(0.25f),
+        FocusRingColor  = Colors.Focus,
         FocusRingWidth  = 3,
         DisabledOpacity = 0.38f,
         BorderColor     = Colors.Border,

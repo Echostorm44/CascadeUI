@@ -50,6 +50,10 @@ public sealed class Slider : Node, IValidatable
 
     internal Func<float, string>? PointerLabelText { get; set; }
 
+    /// <summary>The value in the app's words, for assistive technology; null when the app has none and the number says it.</summary>
+    internal string? SpokenValue => PointerLabelText?.Invoke(Bind.Value)
+        ?? (FormatString is { } format ? Bind.Value.ToString(format, System.Globalization.CultureInfo.CurrentCulture) : null);
+
     /// <summary>The value a press at a point would give, on a track laid out in the same coordinates.</summary>
     internal float ValueAt(Rect track, float x, float y)
     {
@@ -199,7 +203,7 @@ public static class SliderExtensions
 
     /// <summary>
     /// Says what a press would choose, in a tooltip that goes along with the pointer, and while the thumb is
-    /// dragged what it is at: the time in a song, say.
+    /// dragged what it is at: the time in a song, say. Assistive technology says the value in the same words.
     /// </summary>
     /// <param name="slider">The slider.</param>
     /// <param name="text">What to say of a value.</param>

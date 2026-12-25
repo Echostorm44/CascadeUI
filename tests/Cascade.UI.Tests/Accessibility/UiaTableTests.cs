@@ -183,4 +183,174 @@ public class UiaTableTests
             orch.Dispose();
         }
     }
-}
+
+    private sealed class NumberedView : Component
+    {
+        private static readonly IReadOnlyList<Track> Tracks =
+        [
+            new() { Title = "So What", Genre = "", Plays = 3 },
+            new() { Title = "Teardrop", Genre = "Electronic", Plays = 7 },
+        ];
+
+        internal static bool SaysNames { get; set; }
+
+        internal static bool SelectsRows { get; set; }
+
+        internal static HashSet<string> Ticked { get; } = [];
+
+        internal static float Place { get; set; }
+
+        protected override Node Render()
+        {
+            var grid = new DataGrid<Track>(new Bindable<IReadOnlyList<Track>>(Tracks, _ => { }),
+            [
+                DataGridColumn<Track>.Text("Genre", t => t.Genre, (_, _) => { }),
+                DataGridColumn<Track>.Bool("", t => Ticked.Contains(t.Title), (t, on) => _ = on ? Ticked.Add(t.Title) : Ticked.Remove(t.Title)).Visible(SelectsRows),
+                DataGridColumn<Track>.Text("Title", t => t.Title, (_, _) => { }),
+            ]).Height(200);
+            if (SelectsRows)
+            {
+                grid.CellSelection(CellSelectionMode.RowOnly);
+            }
+
+            if (SaysNames)
+            {
+                grid.ItemAccessibleName(t => $"{t.Title}, played {t.Plays} times");
+            }
+
+            return new Column(children:
+            [
+                grid,
+                new Slider(new Bindable<float>(Place, _ => { }), 0, 300).PointerLabel(s => $"{(int)s / 60}:{(int)s % 60:00}").AccessibleLabel("Place"),
+                new Slider(new Bindable<float>(Place, _ => { }), 0, 300).AccessibleLabel("Plain"),
+            ]);
+        }
+    }
+
+    private static List<UiaElement> MountNumbered(bool saysNames, out FrameOrchestrator orch, bool selectsRows = false)
+    {
+        FocusManager.Reset();
+        NumberedView.SelectsRows = selectsRows;
+        NumberedView.Ticked.Clear();
+        NumberedView.Ticked.Add("Teardrop");
+        NumberedView.SaysNames = saysNames;
+        NumberedView.Place = 112.08f;
+        var mounted = new FrameOrchestrator(() => { }, () => { });
+        orch = mounted;
+        mounted.MountRoot<NumberedView>(800, 500);
+        mounted.Tick();
+        var uia = new UiaContext(new FakeHost(), () => mounted.RootHost?.RenderedTree, () => mounted.Input, () => new Size(800, 500));
+        return Children(uia.Root);
+    }
+
+    [Test]
+    [Arguments(false, false, "So What|Electronic")]
+    [Arguments(false, true, "So What|Electronic, Teardrop")]
+    [Arguments(true, true, "So What, played 3 times|Teardrop, played 7 times")]
+    public async Task Row_IsCalledWhatTheAppSays_OrByItsCells(bool saysNames, bool selectsRows, string expected)
+    {
+        var parts = MountNumbered(saysNames, out var orch, selectsRows);
+        try
+        {
+            await Assert.That(string.Join("|", Children(parts[0]).Skip(1).Select(r => r.Name()))).IsEqualTo(expected);
+        }
+        finally
+        {
+            orch.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task Slider_SaysItsValueInTheAppsWords_WhenItHasThem()
+    {
+        var parts = MountNumbered(false, out var orch);
+        try
+        {
+            await Assert.That(parts[1].SupportsPattern(UiaIds.ValuePattern)).IsTrue();
+            await Assert.That(parts[1].ValueText()).IsEqualTo("1:52");
+            await Assert.That(parts[1].IsValueReadOnly()).IsTrue();
+            await Assert.That(parts[1].SupportsPattern(UiaIds.RangeValuePattern)).IsTrue();
+            await Assert.That(parts[2].SupportsPattern(UiaIds.ValuePattern)).IsFalse();
+        }
+        finally
+        {
+            orch.Dispose();
+        }
+    }
+    [Test]
+    public async Task Space_TicksARow_AndEveryOtherThatIsSelected()
+    {
+        var parts = MountNumbered(false, out var orch, selectsRows: true);
+        try
+        {
+            var rows = Children(parts[0]).Skip(1).ToList();
+            await Assert.That(rows[0].SupportsPattern(UiaIds.TogglePattern)).IsTrue();
+            await Assert.That(string.Join("|", rows.Select(row => Property(row, UiaIds.ToggleStateProperty)))).IsEqualTo("0|1");
+
+            FocusManager.RequestFocus(InputDispatcher.TabStopsIn(orch.RootHost!.RenderedTree!)[0]);
+            void Press(Key key, ModifierKeys modifiers = ModifierKeys.None) =>
+                orch.Input!.HandleKeyEvent(new NativeKeyEvent { Key = key, Type = NativeKeyEventType.KeyDown, Modifiers = modifiers });
+            Press(Key.Home);
+            Press(Key.Space);
+            await Assert.That(string.Join("|", NumberedView.Ticked.Order())).IsEqualTo("So What|Teardrop");
+            Press(Key.Space);
+            await Assert.That(string.Join("|", NumberedView.Ticked.Order())).IsEqualTo("Teardrop");
+
+            // Both become what the current one becomes: it isn't ticked, the other is, and stays so.
+            Press(Key.End);
+            Press(Key.Up, ModifierKeys.Shift);
+            Press(Key.Space);
+            await Assert.That(string.Join("|", NumberedView.Ticked.Order())).IsEqualTo("So What|Teardrop");
+            Press(Key.Space);
+            await Assert.That(NumberedView.Ticked.Count).IsEqualTo(0);
+        }
+        finally
+        {
+            orch.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task RowWithoutATickBox_HasNoToggle()
+    {
+        var parts = MountNumbered(false, out var orch);
+        try
+        {
+            await Assert.That(Children(parts[0])[1].SupportsPattern(UiaIds.TogglePattern)).IsFalse();
+        }
+        finally
+        {
+            orch.Dispose();
+        }
+    }
+    private static string? Said(Node node) => $"{AccessibilityTreeBuilder.ResolveRole(node)}|{AccessibilityTreeBuilder.ResolveName(node)}|{UiaElement.ValueOf(node)}";
+
+    /// <summary>What takes the keys says what it is, or it is a silent stop on the way.</summary>
+    [Test]
+    public async Task EveryControlThatTakesTheKeys_HasARole()
+    {
+        static Bindable<T> Of<T>(T value) => new(value, _ => { });
+        Node[] controls =
+        [
+            new PinInput(Of("12"), 4), new MentionInput(Of("hello")), new TagInput(Of<IReadOnlyList<string>>(["a", "b"])),
+            new HotkeyPicker(), new ColorPicker(Of(ColorValue.Transparent)), new Calendar(date: Of(new DateOnly(2026, 12, 25))),
+            new DatePicker(Of<DateOnly?>(null)), new DateRangePicker(Of<DateOnly?>(null), Of<DateOnly?>(null)), new DateTimePicker(Of<DateTime?>(null)),
+            new MonthPicker(Of<YearMonth?>(null)), new TimePicker(Of<TimeOnly?>(null)), new NavItem("home", label: "Home"),
+            new RangeSlider(Of(1f), Of(2f), 0f, 5f), new Rating(Of(3f)), new Slider(Of(1f), 0, 5), new Checkbox(Of(true), "x"),
+        ];
+
+        foreach (var control in controls)
+        {
+            await Assert.That(InputDispatcher.TabStopsIn(control).Count).IsEqualTo(1).Because(control.GetType().Name);
+            await Assert.That(AccessibilityTreeBuilder.ResolveRole(control)).IsNotEqualTo(AccessibleRole.None).Because(control.GetType().Name);
+            await Assert.That(control is NavItem or Checkbox || control is Slider || UiaElement.ValueOf(control) is not null).IsTrue().Because(control.GetType().Name);
+        }
+    }
+
+    [Test]
+    public async Task Rating_SaysItsStars()
+    {
+        await Assert.That(Said(new Rating(new Bindable<float>(3.5f, _ => { })).AccessibleLabel("Rating"))).IsEqualTo("Slider|Rating|3.5 of 5 stars");
+        await Assert.That(Said(new Rating(new Bindable<float>(0f, _ => { }), label: "Yours"))).IsEqualTo("Slider|Yours|Not rated");
+        await Assert.That(Said(new Rating(4f))).IsEqualTo("Image|4 of 5 stars|");
+    }}

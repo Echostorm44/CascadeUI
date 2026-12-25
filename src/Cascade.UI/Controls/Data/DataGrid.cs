@@ -85,6 +85,7 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
     internal float? rowHeightValue;
     internal bool stripedEnabled;
     internal Node emptyStateNode = Node.Empty;
+    private Func<T, string>? itemAccessibleName;
     internal Func<T, IReadOnlyList<ContextMenuItem>>? rowContextMenuFactory;
 
     // ── Column resize / reorder runtime state ─────────────────────────
@@ -594,6 +595,21 @@ public sealed partial class DataGrid<T> : Node, ITabularDataNode, ITabularCellGr
         rowContextMenuFactory = factory;
         return this;
     }
+
+    /// <summary>
+    /// Sets what assistive technology calls a row. Without it a row says all its visible cells in a grid whose rows are
+    /// selected (<see cref="CellSelectionMode.RowOnly"/>), and in others its first cell that has any text.
+    /// </summary>
+    /// <param name="name">The name of an item's row.</param>
+    public DataGrid<T> ItemAccessibleName(Func<T, string> name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        itemAccessibleName = name;
+        return this;
+    }
+
+    string? ITabularDataNode.GetRowAccessibleName(int row) =>
+        row < 0 || row >= ((ITabularDataNode)this).RowCount ? null : itemAccessibleName?.Invoke(Items.Value[MapRow(row)]);
 
     /// <summary>
     /// Opens the context menu of the selected row (its <see cref="RowContextMenu"/>, or the

@@ -276,6 +276,80 @@ public class ReconcilerTests
         await Assert.That(hasDelete).IsTrue();
     }
 
+    [Test]
+    public async Task Diff_ChildrenWithoutAKey_AreStillThemselvesBesideOneThatHasOne()
+    {
+        Row before = new(children: [new Label("tools")]);
+        Row after = new(children: [new Label("tools"), new Label("more")]);
+        SimpleComponent component = new();
+        SimpleComponent componentAfter = new();
+        var oldTree = new Column(children: [before, component, new Label("songs").Key("songs"), new Label("foot")]);
+        var newTree = new Column(children: [after, componentAfter, new Label("albums").Key("albums"), new Row(children: []), new Label("foot")]);
+
+        var operations = NodeDiffer.Diff(oldTree, newTree).Operations;
+
+        await Assert.That(operations.Any(op => op.Kind == DiffKind.Update && op.OldNode == before && op.NewNode == after)).IsTrue();
+        await Assert.That(operations.Any(op => op.Kind == DiffKind.ReuseComponent && op.OldNode == component && op.NewNode == componentAfter)).IsTrue();
+        await Assert.That(operations.Count(op => op.Kind == DiffKind.Delete)).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Diff_ChildrenAfterOneThatAppearsOrGoes_AreStillThemselves(bool goes)
+    {
+        TextInput box = new(new Bindable<string>("words", _ => { }));
+        TextInput boxAfter = new(new Bindable<string>("words", _ => { }));
+        Column with = new(children: [new Label("3 songs"), new Row(children: []), goes ? box : boxAfter, new Label("help")]);
+        Column without = new(children: [new Label("none"), goes ? boxAfter : box, new Label("help")]);
+
+        var operations = (goes ? NodeDiffer.Diff(with, without) : NodeDiffer.Diff(without, with)).Operations;
+
+        await Assert.That(operations.Any(op => op.Kind == DiffKind.Update && op.OldNode == box && op.NewNode == boxAfter)).IsTrue();
+        await Assert.That(operations.Count(op => op.Kind == DiffKind.Update)).IsEqualTo(4);
+        await Assert.That(operations.Single(op => op.Kind != DiffKind.Update).Kind).IsEqualTo(goes ? DiffKind.Delete : DiffKind.Insert);
+    }
+
+    [Test]
+    public async Task Diff_ComponentsAtTheEnd_KeepTheirPlacesWhenOneIsAdded()
+    {
+        SimpleComponent first = new();
+        SimpleComponent second = new();
+        Column before = new(children: [new Label("a"), first, second]);
+        Column after = new(children: [new Row(children: []), new SimpleComponent(), new SimpleComponent(), new SimpleComponent()]);
+
+        var operations = NodeDiffer.Diff(before, after).Operations;
+
+        await Assert.That(operations.Where(op => op.Kind == DiffKind.ReuseComponent).Select(op => op.OldNode)).IsEquivalentTo(new Node[] { first, second });
+    }
+
+    [Test]
+    public async Task Diff_ComponentWithoutAKey_InAnotherPlace_IsAnotherOne()
+    {
+        var oldTree = new Column(children: [new Label("a").Key("a"), new SimpleComponent()]);
+        var newTree = new Column(children: [new Label("a").Key("a"), new Label("b").Key("b"), new SimpleComponent()]);
+
+        var operations = NodeDiffer.Diff(oldTree, newTree).Operations;
+
+        await Assert.That(operations.Any(op => op.Kind == DiffKind.ReuseComponent)).IsFalse();
+        await Assert.That(operations.Any(op => op is { Kind: DiffKind.Delete, Index: 1, OldNode: SimpleComponent })).IsTrue();
+    }
+
+    [Test]
+    public async Task Diff_KeyedChildThatMoved_TakesWhatItHadAlong()
+    {
+        var inside = new Label("inside");
+        var moved = new Column(children: [inside]).Key("moved");
+        var movedAfter = new Column(children: [new Label("inside")]).Key("moved");
+        var oldTree = new Column(children: [moved, new Label("b").Key("b")]);
+        var newTree = new Column(children: [new Label("b").Key("b"), movedAfter]);
+
+        var operations = NodeDiffer.Diff(oldTree, newTree).Operations;
+
+        await Assert.That(operations.Any(op => op.Kind == DiffKind.Update && op.OldNode == moved && op.NewNode == movedAfter)).IsTrue();
+        await Assert.That(operations.Any(op => op.Kind == DiffKind.Update && op.OldNode == inside)).IsTrue();
+    }
+
     // ── Reconciler tests ─────────────────────────────────────────
 
     [Test]

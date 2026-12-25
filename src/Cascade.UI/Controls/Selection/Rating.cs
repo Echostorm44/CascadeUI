@@ -83,6 +83,10 @@ public sealed class Rating : Node, IValidatable
     ValidationState? IValidatable.ValidationState { get; set; }
     internal bool IsDisabled { get; set; }
 
+    /// <summary>What it says to assistive technology.</summary>
+    internal string SpokenValue => (BoundValue?.Value ?? ReadOnlyValue) is > 0f and float value
+        ? FormattableString.CurrentCulture($"{value:0.#} of {Max} stars") : "Not rated";
+
     /// <summary>
     /// Absolute bounds set by the painter during rendering.
     /// Used by InputDispatcher for click-to-star mapping.

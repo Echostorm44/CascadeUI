@@ -160,6 +160,14 @@ internal sealed partial class InputDispatcher
         RequestRepaint?.Invoke();
     }
 
+    /// <summary>Gives a rating, in whole stars or halves as it takes them.</summary>
+    internal void AutomationSetRating(Rating rating, float value)
+    {
+        float step = rating.HalfStarsEnabled ? 0.5f : 1f;
+        rating.BoundValue?.OnChange(Math.Clamp(MathF.Round(value / step) * step, 0f, rating.Max));
+        RequestRepaint?.Invoke();
+    }
+
     /// <summary>Sets a slider's value, snapped to its step and clamped to its range.</summary>
     internal void AutomationSetSliderValue(Slider slider, float value)
     {

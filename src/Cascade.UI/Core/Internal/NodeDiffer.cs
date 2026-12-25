@@ -81,22 +81,52 @@ internal static class NodeDiffer
         IReadOnlyList<Node> newChildren,
         DiffPlan plan)
     {
-        int commonLength = Math.Min(oldChildren.Count, newChildren.Count);
+        // Where one appeared or went, those after it are still the same ones: they keep the focus, and what is in them.
+        int last = oldChildren.Count == newChildren.Count ? 0 : CommonTail(oldChildren, newChildren);
+        int oldLength = oldChildren.Count - last;
+        int newLength = newChildren.Count - last;
+        int commonLength = Math.Min(oldLength, newLength);
 
         for (int i = 0; i < commonLength; i++)
         {
             DiffNode(oldChildren[i], newChildren[i], plan, i);
         }
 
-        for (int i = commonLength; i < newChildren.Count; i++)
+        for (int i = commonLength; i < newLength; i++)
         {
             plan.Add(new DiffOperation(DiffKind.Insert, i, null, newChildren[i]));
         }
 
-        for (int i = commonLength; i < oldChildren.Count; i++)
+        for (int i = commonLength; i < oldLength; i++)
         {
             plan.Add(new DiffOperation(DiffKind.Delete, i, oldChildren[i], null));
         }
+
+        for (int i = 0; i < last; i++)
+        {
+            DiffNode(oldChildren[oldLength + i], newChildren[newLength + i], plan, newLength + i);
+        }
+    }
+
+    /// <summary>
+    /// How many at the end are of the same types in both, after those that already are at the start.
+    /// A component ends it: without a key it is known by its place, and that is another one.
+    /// </summary>
+    private static int CommonTail(IReadOnlyList<Node> oldChildren, IReadOnlyList<Node> newChildren)
+    {
+        int shorter = Math.Min(oldChildren.Count, newChildren.Count);
+        int first = 0;
+        while (first < shorter && IsSameType(oldChildren[first], newChildren[first]))
+        {
+            first++;
+        }
+
+        int last = 0;
+        while (last < shorter - first && newChildren[^(last + 1)] is not Component && IsSameType(oldChildren[^(last + 1)], newChildren[^(last + 1)]))
+        {
+            last++;
+        }
+        return last;
     }
 
     private static void DiffKeyedChildren(
@@ -105,6 +135,9 @@ internal static class NodeDiffer
         DiffPlan plan)
     {
         var oldKeyMap = BuildKeyMap(oldChildren);
+        // Children without a key go by their order among those: one with a key beside them doesn't make them new.
+        int[] oldKeyless = [.. Enumerable.Range(0, oldChildren.Count).Where(i => oldChildren[i].ReconciliationKey is null)];
+        int keyless = 0;
 
         var matchedOldIndices = new HashSet<int>();
 
@@ -122,13 +155,19 @@ internal static class NodeDiffer
                 {
                     plan.Add(new DiffOperation(DiffKind.Move, newIdx, oldChild, newChild));
                 }
-                else
-                {
-                    DiffNode(oldChild, newChild, plan, newIdx);
-                }
+
+                // One that moved is still the same one: it keeps the focus, and what is inside it.
+                DiffNode(oldChild, newChild, plan, newIdx);
+            }
+            else if (key is null && keyless < oldKeyless.Length && IsStill(oldKeyless[keyless], newIdx))
+            {
+                int place = oldKeyless[keyless++];
+                matchedOldIndices.Add(place);
+                DiffNode(oldChildren[place], newChild, plan, newIdx);
             }
             else
             {
+                keyless += key is null ? 1 : 0;
                 plan.Add(new DiffOperation(DiffKind.Insert, newIdx, null, newChild));
             }
         }
@@ -140,6 +179,9 @@ internal static class NodeDiffer
                 plan.Add(new DiffOperation(DiffKind.Delete, i, oldChildren[i], null));
             }
         }
+
+        // A component without a key is known by its place (Reconciler.GetComponentKey), so in another place it is another one.
+        bool IsStill(int oldIdx, int newIdx) => oldIdx == newIdx || (oldChildren[oldIdx] is not Component && newChildren[newIdx] is not Component);
     }
 
     private static Dictionary<string, int> BuildKeyMap(IReadOnlyList<Node> children)

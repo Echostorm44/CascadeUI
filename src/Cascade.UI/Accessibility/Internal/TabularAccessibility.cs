@@ -28,7 +28,11 @@ internal readonly record struct TabularCellInfo(
 /// <param name="Selected">Part of the selection.</param>
 /// <param name="Current">Holds the current cell (the selected row).</param>
 /// <param name="Cells">The row's visible cells, left to right.</param>
-internal readonly record struct TabularRowInfo(int Row, int Position, Rect Bounds, bool Selected, bool Current, IReadOnlyList<TabularCellInfo> Cells);
+internal readonly record struct TabularRowInfo(int Row, int Position, Rect Bounds, bool Selected, bool Current, IReadOnlyList<TabularCellInfo> Cells)
+{
+    /// <summary>Whether the row's tick box is ticked; null when it has none (<see cref="TabularCellNavigation.TickColumn"/>).</summary>
+    internal bool? Ticked { get; init; }
+}
 
 /// <summary>
 /// The table / row / cell structure of a <see cref="DataTable{T}"/> or <see cref="DataGrid{T}"/>
@@ -325,7 +329,58 @@ internal static class TabularAccessibility
                 isChecked));
         }
 
-        return new TabularRowInfo(row, position + 1, bounds, table.IsRowSelected(row), current, cells);
+        int tick = TabularCellNavigation.TickColumn(table);
+        return new TabularRowInfo(row, position + 1, bounds, table.IsRowSelected(row), current, cells)
+        {
+            Ticked = tick < 0 ? null : table.GetBoolValue(row, tick),
+        };
+    }
+
+    /// <summary>
+    /// What a row is called: what the app says, or else, where the arrows go from cell to cell, the text of its first
+    /// visible cell that has any. Where they go from row to row the row is all there is to hear, so it says every cell.
+    /// </summary>
+    internal static string? RowName(ITabularDataNode table, int row)
+    {
+        if (table.GetRowAccessibleName(row) is { Length: > 0 } name)
+        {
+            return name;
+        }
+
+        if (table is ITabularCellGrid { CellNavigationEnabled: true })
+        {
+            foreach (int column in VisibleColumns(table))
+            {
+                if (table.GetCellText(row, column) is { Length: > 0 } text)
+                {
+                    return text;
+                }
+            }
+
+            return null;
+        }
+
+        // Whether the row is ticked is its state, not its name.
+        int tick = TabularCellNavigation.TickColumn(table);
+        var said = new System.Text.StringBuilder();
+        foreach (int column in VisibleColumns(table))
+        {
+            if (column == tick)
+            {
+                continue;
+            }
+
+            string text = table.IsBoolColumn(column) ? Ticked(table.GetColumnHeader(column), table.GetBoolValue(row, column)) : SpokenText(table, row, column);
+            if (text.Length > 0)
+            {
+                said.Append(said.Length > 0 ? ", " : "").Append(text);
+            }
+        }
+
+        return said.Length > 0 ? said.ToString() : null;
+
+        static string Ticked(string header, bool isTicked) =>
+            header.Length > 0 ? $"{header}: {(isTicked ? "Yes" : "No")}" : isTicked ? "Checked" : "Not checked";
     }
 
     /// <summary>What a cell says: its text, and of stars how many of how many.</summary>
@@ -420,6 +475,11 @@ internal static class TabularAccessibility
         if (row.Current)
         {
             states["current"] = "true";
+        }
+
+        if (row.Ticked is { } ticked)
+        {
+            states["checked"] = ticked ? "true" : "false";
         }
 
         return states;

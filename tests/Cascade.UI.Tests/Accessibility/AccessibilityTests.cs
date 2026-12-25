@@ -374,6 +374,28 @@ public class AccessibilityTests
     }
 
     [Test]
+    public async Task Toast_IsAnnounced_AndAnErrorInterrupts()
+    {
+        var bridge = new TestBridge();
+        AccessibilityTreeBuilder.SetPlatformBridge(bridge);
+        try
+        {
+            Toast.Show("Saved");
+            await Assert.That(bridge.LastAnnouncement).IsEqualTo("Saved");
+            await Assert.That(bridge.LastPriority).IsEqualTo(AnnouncePriority.Normal);
+
+            Toast.Show("Not saved", ToastType.Error);
+            await Assert.That(bridge.LastAnnouncement).IsEqualTo("Not saved");
+            await Assert.That(bridge.LastPriority).IsEqualTo(AnnouncePriority.High);
+        }
+        finally
+        {
+            Toast.DismissAll();
+            AccessibilityTreeBuilder.SetPlatformBridge(null);
+        }
+    }
+
+    [Test]
     public async Task Announce_WithPriority_PassesPriorityToBridge()
     {
         var bridge = new TestBridge();

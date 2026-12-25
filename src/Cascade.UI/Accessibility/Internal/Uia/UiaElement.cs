@@ -624,8 +624,8 @@ internal sealed partial class UiaElement : UiaFragment,
             UiaIds.InvokePattern => target is Button or IconButton or LinkButton or SplitButton
                 || (Role() is AccessibleRole.Button or AccessibleRole.Link && target is not (Checkbox or Cascade.UI.Toggle or Expander)),
             UiaIds.TogglePattern => target is Checkbox or Cascade.UI.Toggle,
-            UiaIds.ValuePattern => target is TextInput or TextArea or PasswordInput or ISelectNode or IComboboxNode or INumberInput,
-            UiaIds.RangeValuePattern => target is Slider || target is ProgressBar { Mode: ProgressMode.Determinate },
+            UiaIds.ValuePattern => ValueOf(target) is not null,
+            UiaIds.RangeValuePattern => target is Slider or Rating { BoundValue: not null } || target is ProgressBar { Mode: ProgressMode.Determinate },
             UiaIds.SelectionPattern => target is IListViewNode { SectionCount: 0, IsSelectable: true } or TabBar or ITabularDataNode or ISegmentedControl or IToggleGroup,
             UiaIds.GridPattern or UiaIds.TablePattern => target is ITabularDataNode,
             UiaIds.SelectionItemPattern => target is IRadioButton,
@@ -801,6 +801,21 @@ internal sealed partial class UiaElement : UiaFragment,
             ISelectNode select => select.SelectedDisplayText ?? "",
             IComboboxNode combo => combo.DisplayText ?? "",
             INumberInput number => number.DisplayValue,
+            Slider slider => slider.SpokenValue,
+            RangeSlider range => FormattableString.CurrentCulture($"{range.MinBind.Value} to {range.MaxBind.Value}"),
+            Rating { BoundValue: not null } rating => rating.SpokenValue,
+            PinInput pin => pin.IsMasked ? "" : pin.Value.Value ?? "",
+            MentionInput mention => mention.Value.Value ?? "",
+            TagInput tags => string.Join(", ", tags.LiveTags ?? tags.Value.Value),
+            HotkeyPicker picker => picker.FieldText(focused: false, ModifierKeys.None),
+            ColorPicker picker => picker.ValueText,
+            Calendar { Date.OnChange: not null } calendar => calendar.Date.Value.ToString("D", System.Globalization.CultureInfo.CurrentCulture),
+            DatePicker date => date.Value.Value?.ToString("D", System.Globalization.CultureInfo.CurrentCulture) ?? "",
+            DateTimePicker date => date.Value.Value?.ToString("f", System.Globalization.CultureInfo.CurrentCulture) ?? "",
+            DateRangePicker dates => string.Join(" – ", new[] { dates.StartBind.Value, dates.EndBind.Value }
+                .Where(date => date is not null).Select(date => date!.Value.ToString("D", System.Globalization.CultureInfo.CurrentCulture))),
+            MonthPicker month => month.Value.Value?.ToString() ?? "",
+            TimePicker time => time.Value.Value?.ToString("t", System.Globalization.CultureInfo.CurrentCulture) ?? "",
             _ => null,
         };
     }
@@ -908,7 +923,20 @@ internal sealed partial class UiaElement : UiaFragment,
             return menuLevel!.Items[menuItem].IsChecked ? UiaIds.ToggleState_On : UiaIds.ToggleState_Off;
         }
 
+        if (kind == UiaElementKind.TableRow)
+        {
+            return TickStateOf(TableNode, DisplayRow);
+        }
+
         return ToggleStateOf(node!);
+    }
+
+    /// <summary>The ToggleState of a table's row by its tick box, or -1 when it has none.</summary>
+    internal static int TickStateOf(ITabularDataNode table, int row)
+    {
+        int column = TabularCellNavigation.TickColumn(table);
+        return column < 0 || row < 0 || row >= table.RowCount ? -1
+            : table.GetBoolValue(row, column) ? UiaIds.ToggleState_On : UiaIds.ToggleState_Off;
     }
 
     internal int ExpandState()
@@ -1041,6 +1069,7 @@ internal sealed partial class UiaElement : UiaFragment,
                 slider.Step ?? ((slider.Max - slider.Min) / 100f),
                 (slider.Max - slider.Min) / 10f,
                 slider.IsReadOnly || slider.IsDisabled),
+            Rating { BoundValue: { } bind } rating => (bind.Value, 0f, rating.Max, rating.HalfStarsEnabled ? 0.5f : 1f, 1f, rating.IsReadOnly || rating.IsDisabled),
             ProgressBar bar => (bar.Value * 100f, 0f, 100f, 1f, 10f, true),
             _ => (0f, 0f, 0f, 0f, 0f, true),
         };
@@ -1322,15 +1351,21 @@ internal sealed partial class UiaElement : UiaFragment,
         return UiaContext.Run(() =>
         {
             ResolveOrThrow(out _);
-            if (node is not Slider slider || RangeValue().ReadOnly)
+            var range = RangeValue();
+            if (node is not (Slider or Rating) || range.ReadOnly)
             {
                 throw new UiaException("The value is read-only.", UiaIds.UIA_E_INVALIDOPERATION);
             }
-            if (value < slider.Min || value > slider.Max)
+            if (value < range.Min || value > range.Max)
             {
                 throw new UiaException("The value is outside the range.", UiaIds.E_INVALIDARG);
             }
-            Input.AutomationSetSliderValue(slider, (float)value);
+            if (node is Rating rating)
+            {
+                Input.AutomationSetRating(rating, (float)value);
+                return UiaIds.S_OK;
+            }
+            Input.AutomationSetSliderValue((Slider)node, (float)value);
             return UiaIds.S_OK;
         });
     }
@@ -1392,6 +1427,11 @@ internal sealed partial class UiaElement : UiaFragment,
             if (kind == UiaElementKind.MenuItem)
             {
                 Input.AutomationActivateMenuItem(MenuLevelIndex(), menuItem);
+                return UiaIds.S_OK;
+            }
+            if (kind == UiaElementKind.TableRow)
+            {
+                Input.ToggleRowTick(TableNode, DisplayRow);
                 return UiaIds.S_OK;
             }
             Input.AutomationInvoke(node!);

@@ -203,9 +203,43 @@ internal sealed partial class InputDispatcher
         }
     }
 
-    /// <summary>A grid with cell navigation off (<see cref="CellSelectionMode.RowOnly"/>): Shift extends the row selection.</summary>
+    /// <summary>
+    /// Ticks the row's box, or takes the tick away (<see cref="TabularCellNavigation.TickColumn"/>). When it is one of
+    /// several selected rows, they all become what it becomes.
+    /// </summary>
+    internal bool ToggleRowTick(ITabularDataNode tdn, int row)
+    {
+        int column = TabularCellNavigation.TickColumn(tdn);
+        if (row < 0 || column < 0)
+        {
+            return false;
+        }
+
+        bool before = tdn.GetBoolValue(row, column);
+        List<int> rows = tdn.SelectedRowCount > 1 && tdn.IsRowSelected(row) ? TabularAccessibility.SelectedRows(tdn) : [row];
+        foreach (int each in rows)
+        {
+            if (tdn.GetBoolValue(each, column) == before)
+            {
+                tdn.ToggleBool(each, column);
+            }
+        }
+
+        RequestRepaint?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// A grid with cell navigation off (<see cref="CellSelectionMode.RowOnly"/>): Shift extends the row selection, and
+    /// Space ticks the rows' boxes when they have any.
+    /// </summary>
     private bool HandleGridRowRangeKey(ITabularDataNode tdn, Key key, bool ctrl, bool shift)
     {
+        if (key == Key.Space && !ctrl && !shift)
+        {
+            return ToggleRowTick(tdn, tdn.SelectedRowIndex);
+        }
+
         if (!(shift || ctrl) || tdn is not ITabularCellGrid cells)
         {
             return false;

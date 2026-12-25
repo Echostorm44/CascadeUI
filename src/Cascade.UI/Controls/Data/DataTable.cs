@@ -194,6 +194,9 @@ internal interface ITabularDataNode
     /// </summary>
     IReadOnlyList<ContextMenuItem> GetRowContextMenu(int row);
 
+    /// <summary>What assistive technology calls display row <paramref name="row"/>, when the app says.</summary>
+    string? GetRowAccessibleName(int row) => null;
+
     /// <summary>Whether hover highlighting is enabled.</summary>
     bool IsHoverHighlightEnabled { get; }
 

@@ -500,12 +500,11 @@ internal sealed partial class NodePainter
                 localBounds.Height - padding.Vertical);
             PaintNodeContentOnly(node, contentBounds);
 
-            // A node made a button this way has no focus look of its own. The ring is inside it, where nothing cuts it off.
-            if (FocusManager.LastFocusWasKeyboard && ReferenceEquals(FocusManager.FocusedElement, node)
-                && data.FocusData?.FocusRingVisible == true && InputDispatcher.IsTappedByKeys(node))
+            // A node made a button this way has no focus look of its own, nor have some controls. The ring is inside it, where nothing cuts it off.
+            if (HasTheKeys(node) && RingRadius(node, bounds) is { } ringRadius)
             {
                 ctx.DrawRect(new Rect(1f - padding.Left, 1f - padding.Top, bounds.Width - 2f, bounds.Height - 2f),
-                    stroke: new Stroke(theme.Colors.Focus, 2f), radius: data.CornerRadiusValue ?? 0f);
+                    stroke: new Stroke(theme.Colors.Focus, 2f), radius: data.CornerRadiusValue ?? ringRadius);
             }
         }
         finally
@@ -5436,7 +5435,7 @@ internal sealed partial class NodePainter
         hoverModel = GetScrollViewAwareHoverModel(hoverModel);
         pressModel = GetScrollViewAwarePressModel(pressModel);
         var anim = ControlStateAnimator.Reconcile(
-            node, hoverModel, pressModel, isDisabled: false);
+            node, hoverModel, pressModel, isDisabled: false, isFocused: HasTheKeys(node));
         float hoverT = anim.Hover.Current;
         float pressT = anim.Press.Current;
 
@@ -6814,7 +6813,7 @@ internal sealed partial class NodePainter
         hoverModel = GetScrollViewAwareHoverModel(hoverModel);
         pressModel = GetScrollViewAwarePressModel(pressModel);
         var anim = ControlStateAnimator.Reconcile(
-            slider, hoverModel, pressModel, isDisabled: disabled);
+            slider, hoverModel, pressModel, isDisabled: disabled, isFocused: HasTheKeys(slider));
         float hoverT = anim.Hover.Current;
         float pressT = anim.Press.Current;
 
@@ -10052,7 +10051,7 @@ internal sealed partial class NodePainter
         hoverModel = GetScrollViewAwareHoverModel(hoverModel);
         pressModel = GetScrollViewAwarePressModel(pressModel);
         var anim = ControlStateAnimator.Reconcile(
-            rs, hoverModel, pressModel, isDisabled: disabled);
+            rs, hoverModel, pressModel, isDisabled: disabled, isFocused: HasTheKeys(rs));
         float hoverT = anim.Hover.Current;
         float pressT = anim.Press.Current;
 
@@ -11313,6 +11312,35 @@ internal sealed partial class NodePainter
     }
 
     /// <summary>The scrollbar for columns that don't fit side by side, over the last of the rows.</summary>
+    /// <summary>Whether a node has the focus and it came by a key: then it must be seen where that is.</summary>
+    private static bool HasTheKeys(Node node)
+    {
+        return FocusManager.LastFocusWasKeyboard && ReferenceEquals(FocusManager.FocusedElement, node)
+            && node.LayoutData.FocusData?.FocusRingVisible != false;
+    }
+
+    /// <summary>How round the ring is of a focused node that is ringed as a whole, or null for one that shows the focus itself.</summary>
+    private float? RingRadius(Node node, Rect bounds)
+    {
+        return node switch
+        {
+            ISelectNode or IMultiSelectNode or IComboboxNode => theme.Select.Radius,
+            DatePicker or DateRangePicker or DateTimePicker or MonthPicker => theme.Select.Radius,
+            ISegmentedControl => bounds.Height / 2f,
+            IToggleGroup group => group.IsVertical ? 10f : bounds.Height / 2f,
+            Rating => 4f,
+            _ when InputDispatcher.IsTappedByKeys(node) || RingsRows(node) => 0f,
+            _ => null,
+        };
+    }
+
+    /// <summary>A focused table or list that is ringed as a whole: not one that rings the cell the keys are at.</summary>
+    private static bool RingsRows(Node node)
+    {
+        return InputDispatcher.IsRowsStop(node)
+            && node is not ITabularCellGrid { CellNavigationEnabled: true, CurrentColumn: >= 0 } and not ITabularDataNode { IsEditing: true };
+    }
+
     private void PaintTabularBottomScrollbar(ITabularDataNode tdn, Rect bounds, float dataAreaBottom)
     {
         const float margin = 2f;

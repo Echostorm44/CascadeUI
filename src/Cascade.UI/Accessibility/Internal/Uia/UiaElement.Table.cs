@@ -256,10 +256,7 @@ internal sealed partial class UiaElement : IGridProvider, IGridItemProvider, ITa
                 return table.GetColumnHeader(column);
 
             case UiaElementKind.TableRow:
-            {
-                var columns = TabularAccessibility.VisibleColumns(table);
-                return columns.Count > 0 ? table.GetCellText(DisplayRow, columns[0]) : null;
-            }
+                return TabularAccessibility.RowName(table, DisplayRow);
 
             default:
             {
@@ -305,7 +302,8 @@ internal sealed partial class UiaElement : IGridProvider, IGridItemProvider, ITa
     {
         return kind switch
         {
-            UiaElementKind.TableRow => patternId is UiaIds.SelectionItemPattern or UiaIds.ScrollItemPattern,
+            UiaElementKind.TableRow => patternId is UiaIds.SelectionItemPattern or UiaIds.ScrollItemPattern
+                || (patternId == UiaIds.TogglePattern && TabularCellNavigation.TickColumn(TableNode) >= 0),
             UiaElementKind.TableCell => patternId is UiaIds.GridItemPattern or UiaIds.TableItemPattern
                 or UiaIds.SelectionItemPattern or UiaIds.ScrollItemPattern,
             _ => false,
@@ -327,6 +325,8 @@ internal sealed partial class UiaElement : IGridProvider, IGridItemProvider, ITa
                 return UiaVariant.From(1);
             case UiaIds.SelectionItemIsSelectedProperty when kind is UiaElementKind.TableRow or UiaElementKind.TableCell:
                 return UiaVariant.From(TablePartSelected());
+            case UiaIds.ToggleStateProperty when TablePartSupportsPattern(UiaIds.TogglePattern):
+                return UiaVariant.From(ToggleState());
             case UiaIds.PositionInSetProperty when kind == UiaElementKind.TableRow:
                 return UiaVariant.From(index + 1);
             case UiaIds.SizeOfSetProperty when kind == UiaElementKind.TableRow:

@@ -3683,6 +3683,7 @@ internal sealed partial class InputDispatcher
         if (evt.Type == NativeKeyEventType.KeyDown && focusedNode is Slider focusedSlider && !focusedSlider.IsDisabled && !focusedSlider.IsReadOnly
             && evt.Modifiers == ModifierKeys.None && HandleSliderKey(focusedSlider, evt))
         {
+            SliderMovedByKeys = true;
             RequestRepaint?.Invoke();
             return;
         }
@@ -4023,6 +4024,12 @@ internal sealed partial class InputDispatcher
     // A radio group is one tab stop: its selected option (or its first); the arrows move within it.
     private static void CollectTabStops(Node node, List<Node> result, HashSet<Node>? notStops)
     {
+        // What can't be seen, and all that is in it, can't have the keys.
+        if (!node.LayoutData.IsVisible)
+        {
+            return;
+        }
+
         if (node is IRadioGroup group)
         {
             var radios = RadiosIn(group.Content);
@@ -4143,7 +4150,7 @@ internal sealed partial class InputDispatcher
         }
 
         // Known focusable control types (the same list FindFocusableNode uses).
-        if (IsFocusableControl(node))
+        if (IsFocusableControl(node) || IsRowsStop(node))
         {
             return true;
         }
@@ -4151,6 +4158,20 @@ internal sealed partial class InputDispatcher
         // A node explicitly made focusable (.Focusable()/.TabIndex()/.AutoFocus()).
         return focusData is not null && focusData.IsFocusable
             && focusData.RegistrationOrder > 0;
+    }
+
+    /// <summary>
+    /// A table, or a list whose rows are chosen, that has rows: one tab stop, and the arrows move within it.
+    /// Not a list that leaves the focus where it was when clicked (a search field's results): the app gives it its keys.
+    /// </summary>
+    internal static bool IsRowsStop(Node node)
+    {
+        return node switch
+        {
+            ITabularDataNode table => table.RowCount > 0,
+            IListViewNode list => list is { IsSelectable: true, FocusesOnClick: true, ItemCount: > 0 },
+            _ => false,
+        };
     }
 
     /// <summary>
@@ -9994,6 +10015,12 @@ internal sealed partial class InputDispatcher
     /// Arrow keys move a focused slider a step (Up/Right raise it), Page Up/Down a tenth of the
     /// range, Home/End to its ends.
     /// </summary>
+    /// <summary>
+    /// A key moved the focused slider, and assistive technology hasn't been told. A slider that moves by itself (the
+    /// place in a song that plays) isn't read out each time.
+    /// </summary>
+    internal static bool SliderMovedByKeys { get; set; }
+
     private static bool HandleSliderKey(Slider slider, NativeKeyEvent evt)
     {
         float range = slider.Max - slider.Min;

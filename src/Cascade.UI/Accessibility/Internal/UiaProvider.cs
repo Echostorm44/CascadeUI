@@ -261,6 +261,17 @@ internal sealed class UiaProvider : IPlatformAccessibilityBridge
             return;
         }
 
+        if (focus.Node is ITabularDataNode table && TickOf(focus.Node) is >= 0 and int tick)
+        {
+            if (tick != lastToggle && context.FocusedElement() is { } row)
+            {
+                RaiseProperty(row, UiaIds.ToggleStateProperty, UiaVariant.From(lastToggle), UiaVariant.From(tick));
+            }
+
+            lastToggle = tick;
+            return;
+        }
+
         // Same focus: tell the reader when the focused control's state changed under it.
         if (focus.Node is not { } node || focus.Row >= 0 || focus.MenuLevel is not null)
         {
@@ -278,11 +289,17 @@ internal sealed class UiaProvider : IPlatformAccessibilityBridge
         {
             RaiseProperty(node, UiaIds.ExpandCollapseStateProperty, UiaVariant.From(lastExpand), UiaVariant.From(expand));
         }
-        if (value is not null && value != lastValue)
+        if (value is not null && value != lastValue && (node is not Slider || InputDispatcher.SliderMovedByKeys))
         {
+            InputDispatcher.SliderMovedByKeys = false;
             RaiseProperty(node, UiaIds.ValueValueProperty, UiaVariant.From(lastValue ?? ""), UiaVariant.From(value));
         }
         RememberState(node);
+    }
+
+    private static int TickOf(Node node)
+    {
+        return node is ITabularDataNode table ? UiaElement.TickStateOf(table, table.SelectedRowIndex) : -1;
     }
 
     private void RememberState(Node? node)
@@ -295,7 +312,7 @@ internal sealed class UiaProvider : IPlatformAccessibilityBridge
             return;
         }
 
-        lastToggle = node is Checkbox or Toggle ? UiaElement.ToggleStateOf(node) : -1;
+        lastToggle = node is Checkbox or Toggle ? UiaElement.ToggleStateOf(node) : TickOf(node);
         lastExpand = UiaElement.ExpandStateOf(node);
         lastValue = UiaElement.ValueOf(node);
     }
@@ -326,14 +343,19 @@ internal sealed class UiaProvider : IPlatformAccessibilityBridge
 
     private void RaiseProperty(Node node, int propertyId, UiaVariant oldValue, UiaVariant newValue)
     {
+        RaiseProperty(context!.Tree.IndexOf(node) == AccessibleTree.None ? null : context.ElementForNode(node), propertyId, oldValue, newValue);
+    }
+
+    private static void RaiseProperty(UiaFragment? element, int propertyId, UiaVariant oldValue, UiaVariant newValue)
+    {
         try
         {
-            if (context!.Tree.IndexOf(node) == AccessibleTree.None)
+            if (element is null)
             {
                 return;
             }
 
-            nint simple = UiaComObjects.Simple(context.ElementForNode(node));
+            nint simple = UiaComObjects.Simple(element);
             try
             {
                 _ = UiaNative.UiaRaiseAutomationPropertyChangedEvent(simple, propertyId, oldValue, newValue);

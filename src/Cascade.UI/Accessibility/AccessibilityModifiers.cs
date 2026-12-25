@@ -23,4 +23,15 @@ public static class AccessibilityModifiers
         node.LayoutData.A11yLabel = label.Resolve();
         return node;
     }
+
+    /// <summary>
+    /// Has screen readers say what the node says when that changes, wherever the user is: for a line
+    /// that tells what became of something. What it says when it first appears is not read out; use
+    /// <see cref="Accessibility.Announce(string)"/> for that. Not for what changes all the time.
+    /// </summary>
+    public static T AccessibleLiveRegion<T>(this T node, LiveRegionMode mode = LiveRegionMode.Polite) where T : Node
+    {
+        node.LayoutData.A11yLiveRegion = mode;
+        return node;
+    }
 }

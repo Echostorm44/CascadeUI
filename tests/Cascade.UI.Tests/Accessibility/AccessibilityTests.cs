@@ -374,6 +374,32 @@ public class AccessibilityTests
     }
 
     [Test]
+    [Arguments(LiveRegionMode.Polite, AnnouncePriority.Low)]
+    [Arguments(LiveRegionMode.Assertive, AnnouncePriority.High)]
+    public async Task LiveRegion_IsReadOutWhenItSaysSomethingElse(LiveRegionMode mode, AnnouncePriority priority)
+    {
+        var bridge = new TestBridge();
+        AccessibilityTreeBuilder.SetPlatformBridge(bridge);
+        try
+        {
+            Label searching = new Label("Searching").AccessibleLiveRegion(mode);
+            Label found = new Label("3 found").AccessibleLiveRegion(mode);
+            AccessibilityTreeBuilder.NotifyNodeReplaced(searching, new Label("Searching").AccessibleLiveRegion(mode));
+            AccessibilityTreeBuilder.NotifyNodeReplaced(new Label("a"), new Label("b"));
+            AccessibilityTreeBuilder.NotifyNodeReplaced(found, new Label("").AccessibleLiveRegion(mode));
+            await Assert.That(bridge.LastAnnouncement).IsNull();
+
+            AccessibilityTreeBuilder.NotifyNodeReplaced(searching, found);
+            await Assert.That(bridge.LastAnnouncement).IsEqualTo("3 found");
+            await Assert.That(bridge.LastPriority).IsEqualTo(priority);
+        }
+        finally
+        {
+            AccessibilityTreeBuilder.SetPlatformBridge(null);
+        }
+    }
+
+    [Test]
     public async Task Toast_IsAnnounced_AndAnErrorInterrupts()
     {
         var bridge = new TestBridge();

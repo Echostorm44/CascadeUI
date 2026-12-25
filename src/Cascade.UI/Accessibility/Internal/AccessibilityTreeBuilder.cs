@@ -173,6 +173,12 @@ internal static class AccessibilityTreeBuilder
     internal static void NotifyNodeReplaced(Node from, Node to)
     {
         platformBridge?.OnNodeReplaced(from, to);
+        if (to.LayoutData.A11yLiveRegion != LiveRegionMode.Off && platformBridge is not null
+            && ResolveName(to) is { Length: > 0 } says && says != ResolveName(from))
+        {
+            // Of several changes in a row only the last matters, unless they are urgent.
+            Announce(says, to.LayoutData.A11yLiveRegion == LiveRegionMode.Assertive ? AnnouncePriority.High : AnnouncePriority.Low);
+        }
     }
 
     /// <summary>

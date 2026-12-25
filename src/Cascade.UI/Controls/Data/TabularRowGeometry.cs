@@ -110,24 +110,7 @@ internal static class TabularRowGeometry
     /// <summary><see cref="ScaledColumnWidths"/> into an array of the caller's, at least as long as there are columns.</summary>
     internal static void FillScaledColumnWidths(ITabularDataNode tdn, float tableWidth, float[] widths)
     {
-        // The row-action strip sits after the last column; columns resolve in what is left.
-        float availableWidth = tableWidth - ActionStripWidth(tdn, tableWidth);
-        float total = 0f;
-        int sortedColumns = tdn.IsSortable ? tdn.SortedColumnCount : 0;
-        float sortIndicatorReserve = SortMarkWidth(sortedColumns);
-        for (int c = 0; c < tdn.ColumnCount; c++)
-        {
-            widths[c] = tdn.GetColumnWidth(c, availableWidth);
-            if (widths[c] > 0f && sortedColumns > 0 && tdn.GetSortPlace(c, out _) > 0)
-            {
-                widths[c] += sortIndicatorReserve;
-            }
-            total += widths[c];
-        }
-
-        const float chooserBtnSize = 24f;
-        float chooserReserve = tdn.IsColumnChooserEnabled ? chooserBtnSize + 4f : 0f;
-        float usable = availableWidth - chooserReserve;
+        float total = SumColumnWidths(tdn, tableWidth, widths, out float usable);
         if (tdn.ScrollsSideways)
         {
             tdn.SetColumnExtent(total, usable);
@@ -142,6 +125,50 @@ internal static class TabularRowGeometry
                 widths[c] = MathF.Floor(widths[c] * scale);
             }
         }
+    }
+
+    /// <summary>
+    /// The height the bottom scrollbar takes in a table of this width: nothing unless its columns
+    /// reach past its side. Asking changes nothing in the table, so the layout may ask for a width it
+    /// is only considering.
+    /// </summary>
+    internal static float BottomScrollbarHeight(ITabularDataNode tdn, float tableWidth)
+    {
+        if (!tdn.ScrollsSideways || !float.IsFinite(tableWidth))
+        {
+            return 0f;
+        }
+
+        return SumColumnWidths(tdn, tableWidth, default, out float usable) > usable ? TabularScrollbar.HitWidth : 0f;
+    }
+
+    /// <summary>What the columns take together before anything is scaled, each one's width into <paramref name="widths"/> unless it is empty.</summary>
+    private static float SumColumnWidths(ITabularDataNode tdn, float tableWidth, Span<float> widths, out float usable)
+    {
+        // The row-action strip sits after the last column; columns resolve in what is left.
+        float availableWidth = tableWidth - ActionStripWidth(tdn, tableWidth);
+        float total = 0f;
+        int sortedColumns = tdn.IsSortable ? tdn.SortedColumnCount : 0;
+        float sortIndicatorReserve = SortMarkWidth(sortedColumns);
+        for (int c = 0; c < tdn.ColumnCount; c++)
+        {
+            float width = tdn.GetColumnWidth(c, availableWidth);
+            if (width > 0f && sortedColumns > 0 && tdn.GetSortPlace(c, out _) > 0)
+            {
+                width += sortIndicatorReserve;
+            }
+
+            total += width;
+            if (!widths.IsEmpty)
+            {
+                widths[c] = width;
+            }
+        }
+
+        const float chooserBtnSize = 24f;
+        float chooserReserve = tdn.IsColumnChooserEnabled ? chooserBtnSize + 4f : 0f;
+        usable = availableWidth - chooserReserve;
+        return total;
     }
 
     /// <summary>

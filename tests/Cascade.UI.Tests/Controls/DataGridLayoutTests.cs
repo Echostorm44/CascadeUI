@@ -56,6 +56,16 @@ public class DataGridLayoutTests
     }
 
     [Test]
+    public async Task TheBottomScrollbarHasRoomUnderTheLastRow()
+    {
+        // The three columns take 430: room enough at 600, not at 300
+        float wide = LayoutSolver.Measure(Grid(), LayoutConstraints.Loose(new Size(600f, 2000f))).Height;
+        float narrow = LayoutSolver.Measure(Grid(), LayoutConstraints.Loose(new Size(300f, 2000f))).Height;
+
+        await Assert.That(narrow - wide).IsEqualTo(TabularScrollbar.HitWidth);
+    }
+
+    [Test]
     public async Task ShiftAddsAColumnToTheOrder()
     {
         ITabularDataNode table = Grid();

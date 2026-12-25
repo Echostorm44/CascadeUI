@@ -1419,6 +1419,9 @@ internal static class LayoutSolver
             totalHeight = Math.Min(totalHeight, cappedHeight);
         }
 
+        // Beside the rows, not over the last of them
+        totalHeight += TabularRowGeometry.BottomScrollbarHeight(tdn, constraints.MaxWidth);
+
         return new Size(
             constraints.ConstrainWidth(MathF.Max(totalWidth, 200f)),
             constraints.ConstrainHeight(totalHeight));

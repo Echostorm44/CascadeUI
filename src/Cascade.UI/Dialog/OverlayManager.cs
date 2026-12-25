@@ -33,6 +33,12 @@ internal sealed class OverlayManager
     /// <summary>Space kept between a dialog and the window edge.</summary>
     internal const float DialogMargin = 16f;
 
+    /// <summary>How far down from its top edge a dialog is taken hold of to move it.</summary>
+    internal const float TitleReach = 60f;
+
+    /// <summary>So much of a moved dialog's width stays in the window.</summary>
+    internal const float ReachKept = 120f;
+
     /// <summary>Space kept between a popover and the window edge.</summary>
     internal const float PopoverMargin = 8f;
 
@@ -322,7 +328,8 @@ internal sealed class OverlayManager
 
             if (entry.DraggedBounds is { } dragged)
             {
-                var kept = Snap(KeepInWindow(dragged, viewport), scale);
+                var inWindow = KeepInWindow(dragged, viewport);
+                var kept = Snap(entry.MovedTo is { } corner ? KeepInReach(inWindow with { X = corner.X, Y = corner.Y }, viewport) : inWindow, scale);
                 LayoutSolver.Measure(tree, LayoutConstraints.Tight(new Size(kept.Width, kept.Height)));
                 tree.LayoutData.Bounds = kept;
                 entry.PanelBounds = kept;
@@ -346,6 +353,11 @@ internal sealed class OverlayManager
             {
                 var position = entry.Kind == OverlayKind.Sheet ? DialogPositionKind.Bottom : entry.Position;
                 panel = PlaceDialog(size, position, viewport, scale);
+            }
+
+            if (entry.MovedTo is { } moved)
+            {
+                panel = Snap(KeepInReach(new Rect(moved.X, moved.Y, size.Width, size.Height), viewport), scale);
             }
 
             tree.LayoutData.Bounds = panel;
@@ -678,6 +690,29 @@ internal sealed class OverlayManager
 
             return (start, end);
         }
+    }
+
+    /// <summary>Whether <paramref name="point"/> is on the title of a panel that can be moved, and on nothing that takes the press itself.</summary>
+    internal static bool IsTitleAt(OverlayEntry entry, Point point)
+    {
+        var panel = entry.PanelBounds;
+        return entry is { IsMovable: true, IsLaidOut: true, IsClosing: false, Tree: { } tree }
+            && panel.Contains(point) && point.Y < panel.Y + TitleReach
+            && !HitTester.TakesPressAt(tree, point.X, point.Y);
+    }
+
+    /// <summary>
+    /// A panel as near as may be to where the user has moved it. Its title never leaves the window at the top, and enough
+    /// of it stays at the other sides to bring it back by.
+    /// </summary>
+    internal static Rect KeepInReach(Rect panel, Size viewport)
+    {
+        float across = Math.Min(ReachKept, panel.Width);
+        return panel with
+        {
+            X = Math.Max(across - panel.Width, Math.Min(panel.X, viewport.Width - across)),
+            Y = Math.Max(0f, Math.Min(panel.Y, viewport.Height - TitleReach)),
+        };
     }
 
     /// <summary>A panel as near as the window lets it be to where the user has put it.</summary>

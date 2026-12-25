@@ -95,6 +95,9 @@ internal sealed class OverlayEntry
     /// <summary>The user can drag its edges and corners.</summary>
     internal bool IsResizable { get; init; }
 
+    /// <summary>The user can move it by its title.</summary>
+    internal bool IsMovable { get; init; }
+
     internal Size MinSize { get; init; }
 
     internal Action<Size>? OnResized { get; init; }
@@ -147,6 +150,9 @@ internal sealed class OverlayEntry
 
     /// <summary>Where the user dragged the panel's edges to, whatever the window has room for now; null until they did.</summary>
     internal Rect? DraggedBounds { get; set; }
+
+    /// <summary>Where the user moved the panel's corner to, whatever the window has room for now; null until they did.</summary>
+    internal Point? MovedTo { get; set; }
 
     /// <summary>Its content fills it in height too, for the height doesn't come from the content.</summary>
     internal bool FillsHeight => IsResizable && (DraggedBounds is not null || Size.Height is not null);

@@ -40,7 +40,7 @@ public class HotkeyPicker : Node
     internal bool IsRecording { get; set; }
 
     /// <summary>What the field says while it waits for a key.</summary>
-    internal const string RecordingPrompt = "Press a shortcut…";
+    internal const string RecordingPrompt = "Press a shortcut";
 
     /// <summary>The field's text: the hotkey, the placeholder, or the recording prompt.</summary>
     internal string FieldText(bool focused, ModifierKeys held)

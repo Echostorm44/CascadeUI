@@ -291,6 +291,7 @@ public static class Dialog
             BlocksInput = true,
             Size = options.Size,
             IsResizable = options.Resizable && kind == OverlayKind.Dialog && options.Size.Kind != DialogSizeKind.FullScreen,
+            IsMovable = options.Movable && kind == OverlayKind.Dialog && options.Size.Kind != DialogSizeKind.FullScreen,
             MinSize = options.MinSize,
             OnResized = options.OnResized,
             Position = options.Position.Kind,

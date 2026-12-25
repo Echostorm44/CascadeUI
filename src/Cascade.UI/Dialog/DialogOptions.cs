@@ -22,6 +22,13 @@ public class DialogOptions
     /// <summary>Told the size of a <see cref="Resizable"/> dialog each time the user lets go of an edge, to open it so the next time.</summary>
     public Action<Size>? OnResized { get; init; }
 
+    /// <summary>
+    /// Whether the user can move the dialog by its title: by the top of it, wherever no control is there. It can be moved
+    /// partly out of the window, but never so far that it can't be taken hold of again. Not for sheets, or for a dialog
+    /// that fills the window. Default: false.
+    /// </summary>
+    public bool Movable { get; init; }
+
     /// <summary>Where the dialog appears. Default: <see cref="DialogPosition.Center"/>.</summary>
     public DialogPosition Position { get; init; } = DialogPosition.Center;
 

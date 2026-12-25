@@ -263,6 +263,18 @@ internal static class HitTester
         return null;
     }
 
+    /// <summary>Whether a press at the point is for something there: a control, a list, what can be dragged, or text that can be selected.</summary>
+    internal static bool TakesPressAt(Node root, float x, float y)
+    {
+        var path = new List<Node>();
+        if (HitTestCore(root, x, y, path) is null)
+        {
+            return false;
+        }
+        return path.Exists(node => IsInteractive(node) || node is IListViewNode or ITreeView or Label { IsSelectable: true })
+            || FindDraggableAt(root, x, y) is not null;
+    }
+
     /// <summary>
     /// The selectable <see cref="Label"/> under the point, if any — even inside a tappable
     /// container, which the plain hit test would return instead.

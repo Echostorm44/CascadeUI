@@ -80,6 +80,7 @@ internal sealed partial class InputDispatcher
         }
 
         EndResize();
+        moving = null;
 
         overlayPointerCapture = null;
         Overlays?.DismissPopovers();
@@ -96,6 +97,7 @@ internal sealed partial class InputDispatcher
             overlayPointerCapture = null;
             draggingSheet = null;
             resizing = null;
+            moving = null;
             return false;
         }
 
@@ -104,6 +106,12 @@ internal sealed partial class InputDispatcher
         if (resizing is not null)
         {
             HandleResize(overlays, evt, point);
+            return true;
+        }
+
+        if (moving is not null)
+        {
+            HandleMove(overlays, evt, point);
             return true;
         }
 
@@ -197,6 +205,13 @@ internal sealed partial class InputDispatcher
                     if (IsSheetHandlePress(entry, evt, point))
                     {
                         BeginSheetDrag(entry, point);
+                        return true;
+                    }
+
+                    if (evt.Button == NativeMouseButton.Left && OverlayManager.IsTitleAt(entry, point))
+                    {
+                        ResetPressState();
+                        moving = new PanelMove(entry, point, entry.PanelBounds);
                         return true;
                     }
 
@@ -354,6 +369,11 @@ internal sealed partial class InputDispatcher
             entry.Chrome.NotifyFillsHeight();
         }
 
+        if (entry.MovedTo is not null)
+        {
+            entry.MovedTo = new Point(entry.DraggedBounds.Value.X, entry.DraggedBounds.Value.Y);
+        }
+
         RequestRepaint?.Invoke();
     }
 
@@ -382,6 +402,35 @@ internal sealed partial class InputDispatcher
             PanelEdges.Left | PanelEdges.Top or PanelEdges.Right | PanelEdges.Bottom => 6,
             _ => 7,
         };
+    }
+
+    // ── Moving a dialog ───────────────────────────────────────────────
+
+    /// <summary>A dialog that is held by its title, or null.</summary>
+    private PanelMove? moving;
+
+    private sealed record PanelMove(OverlayEntry Entry, Point From, Rect Panel);
+
+    private void HandleMove(OverlayManager overlays, NativeMouseEvent evt, Point point)
+    {
+        const float Slip = 3f;
+        var (entry, from, panel) = moving!;
+        if (entry.IsClosing || evt.Type == NativeMouseEventType.MouseUp)
+        {
+            moving = null;
+            return;
+        }
+
+        // A click with an unsteady hand moves nothing.
+        if (evt.Type != NativeMouseEventType.MouseMove
+            || (entry.PanelBounds == panel && Math.Abs(point.X - from.X) < Slip && Math.Abs(point.Y - from.Y) < Slip))
+        {
+            return;
+        }
+
+        var wanted = OverlayManager.KeepInReach(panel with { X = panel.X + point.X - from.X, Y = panel.Y + point.Y - from.Y }, overlays.Viewport);
+        entry.MovedTo = new Point(wanted.X, wanted.Y);
+        RequestRepaint?.Invoke();
     }
 
     // ── Bottom sheet drag ─────────────────────────────────────────────

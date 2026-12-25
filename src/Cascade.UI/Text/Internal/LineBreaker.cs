@@ -14,11 +14,13 @@ internal static class LineBreaker
     internal static List<LineBreakOpportunity> FindBreakOpportunities(ReadOnlySpan<char> text)
     {
         var breaks = new List<LineBreakOpportunity>();
-        if (text.Length == 0)
-        {
-            return breaks;
-        }
+        FindBreakOpportunities(text, breaks);
+        return breaks;
+    }
 
+    /// <summary>Adds the positions where the text may (or must) break to <paramref name="breaks"/>, in order.</summary>
+    internal static void FindBreakOpportunities(ReadOnlySpan<char> text, List<LineBreakOpportunity> breaks)
+    {
         int i = 0;
         while (i < text.Length)
         {
@@ -62,8 +64,6 @@ internal static class LineBreaker
 
             i++;
         }
-
-        return breaks;
     }
 
     static bool CanBreakBetween(BreakClass before, BreakClass after)

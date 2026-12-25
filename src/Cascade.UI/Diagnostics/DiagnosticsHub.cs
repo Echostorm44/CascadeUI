@@ -382,6 +382,25 @@ internal static class PresentMonitor
     private static long presentedFrames;
     private static long lastCapturedFrame;
     private static volatile bool cpuRenderActive;
+    [ThreadStatic] private static long inputTimestamp;
+
+    /// <summary>
+    /// Called on the MCP thread just before it sends an input to the window: the frames presented so
+    /// far, to wait beyond. <see cref="SinceInput"/> counts from here.
+    /// </summary>
+    internal static long BeginInput()
+    {
+        inputTimestamp = Stopwatch.GetTimestamp();
+        return PresentedFrames;
+    }
+
+    /// <summary>
+    /// The time since this thread's last <see cref="BeginInput"/>. Read right after
+    /// <see cref="WaitForFrame"/>, it is what the user waits for: the handling of the input, the
+    /// wait for the frame clock, and the whole frame, of which <see cref="FrameStats.FrameMs"/>
+    /// is only the last part.
+    /// </summary>
+    internal static TimeSpan SinceInput => Stopwatch.GetElapsedTime(inputTimestamp);
 
     /// <summary>
     /// True when the most recently presented frame was produced by the CPU

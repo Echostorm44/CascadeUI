@@ -399,7 +399,7 @@ internal static class McpTools
         // Signal mutations must happen on the UI thread because they trigger
         // reactivity notifications → render scheduling → SetTimer.
         bool success = false;
-        long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+        long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
         try
         {
             Dispatcher.InvokeAsync(() =>
@@ -1154,7 +1154,7 @@ internal static class McpTools
         // SetTimer requires the UI thread, so we must marshal the entire interaction there.
         // InvokeAsync blocks until completion and returns the result.
         bool success = false;
-        long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+        long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
         try
         {
             Dispatcher.InvokeAsync(() =>
@@ -1253,7 +1253,7 @@ internal static class McpTools
             return ErrorJson($"Interaction '{interaction}' is not supported for window '{window.Id}' (hover, click, right_click, press, release, unhover)", null);
         }
 
-        long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+        long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
         try
         {
             Dispatcher.InvokeAsync(() =>
@@ -1290,7 +1290,7 @@ internal static class McpTools
         }
 
         (bool success, float sx, float sy, float endXResult, float endYResult) = (false, 0, 0, 0, 0);
-        long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+        long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
         try
         {
             Dispatcher.InvokeAsync(() =>
@@ -1334,7 +1334,7 @@ internal static class McpTools
         if (nodeId is not null)
         {
             (bool success, float offsetY, float maxY) = (false, 0, 0);
-            long toNodeBaseline = Diagnostics.PresentMonitor.PresentedFrames;
+            long toNodeBaseline = Diagnostics.PresentMonitor.BeginInput();
             try
             {
                 Dispatcher.InvokeAsync(() =>
@@ -1379,7 +1379,7 @@ internal static class McpTools
 
         bool scrollSuccess = false;
         string scrollResult = "";
-        long deltaBaseline = Diagnostics.PresentMonitor.PresentedFrames;
+        long deltaBaseline = Diagnostics.PresentMonitor.BeginInput();
         try
         {
             Dispatcher.InvokeAsync(() =>
@@ -1475,7 +1475,7 @@ internal static class McpTools
             return ErrorJson(windowError!, null);
         }
 
-        long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+        long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
         int waitFrames = GetWaitFrames(parameters);
 
         // text mode — type a string
@@ -1714,7 +1714,7 @@ internal static class McpTools
     private static string HandleCascadeUndo(JsonObject parameters)
     {
 #if CASCADE_DEVTOOLS
-        long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+        long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
         if (App.PerformUndo())
         {
             var desc = App.ActiveUndoStack?.UndoDescription ?? string.Empty;
@@ -1737,7 +1737,7 @@ internal static class McpTools
     private static string HandleCascadeRedo(JsonObject parameters)
     {
 #if CASCADE_DEVTOOLS
-        long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+        long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
         if (App.PerformRedo())
         {
             var desc = App.ActiveUndoStack?.RedoDescription ?? string.Empty;
@@ -2821,7 +2821,7 @@ internal static class McpTools
                 {
                     return ErrorJson("Invalid render_mode value. Use: gpu, cpu", null);
                 }
-                long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+                long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
                 bool wasCpu = App.activeBackendProvider?.IsCpuFallbackForced ?? false;
                 App.activeBackendProvider?.SetRenderParam("render_mode", normalized);
                 // An idle app never repaints on its own: when the mode actually changes, force a frame
@@ -2860,7 +2860,7 @@ internal static class McpTools
                     return ErrorJson("DPI simulation requires the Win32 window; no active window.", null);
                 }
 
-                long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+                long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
                 uint previousDpi = window.Dpi;
                 Dispatcher.InvokeAsync(() => { previousDpi = window.SimulateDpiChange(newDpi, unscaledSuggestion: param == "dpi_unscaled"); }).Wait();
 
@@ -2880,7 +2880,7 @@ internal static class McpTools
                 {
                     return ErrorJson("Invalid textgamma value. Use a float 0-4 (0 = linear, 1.5 = macOS-ish).", null);
                 }
-                long baselineFrame = Diagnostics.PresentMonitor.PresentedFrames;
+                long baselineFrame = Diagnostics.PresentMonitor.BeginInput();
                 App.activeBackendProvider?.SetRenderParam("textgamma", valueStr);
                 // The gamma is a per-present uniform; an idle app never repaints,
                 // so force one so the new weight reaches the screen / the next
@@ -3467,7 +3467,10 @@ internal static class McpTools
 
         (long presented, bool timedOut) = Diagnostics.PresentMonitor.WaitForFrame(
             baselineFrame + waitFrames, PresentWait());
-        return json[..^1] + $",\"presented_frame\":{presented},\"timed_out\":{BoolStr(timedOut)}}}";
+        string took = timedOut
+            ? ""
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $",\"input_to_frame_ms\":{Diagnostics.PresentMonitor.SinceInput.TotalMilliseconds:F1}");
+        return json[..^1] + $",\"presented_frame\":{presented},\"timed_out\":{BoolStr(timedOut)}{took}}}";
     }
 
     private static string ErrorJson(string message, string? nodeId)

@@ -109,6 +109,12 @@ public readonly struct TextLayoutOptions : IEquatable<TextLayoutOptions>
 /// </summary>
 public static class TextLayoutEngine
 {
+    // What a layout needs only while it runs is kept for the next one: a list that is scrolled
+    // lays out dozens of texts a frame.
+    const int LongestKeptOffsets = 4096;
+    [ThreadStatic] static List<LineBreakOpportunity>? breakScratch;
+    [ThreadStatic] static float[]? offsetScratch;
+
     static readonly GlyphCache glyphCache = new(maxEntries: 4096);
     static readonly ConcurrentDictionary<string, HarfBuzzShaper> shaperCache = new();
 
@@ -226,10 +232,12 @@ public static class TextLayoutEngine
         var shaped = ShapeWithCache(shaper, text, options.FontSize);
 
         // Find line break opportunities
-        var breaks = LineBreaker.FindBreakOpportunities(text.AsSpan());
+        var breaks = breakScratch ??= new List<LineBreakOpportunity>();
+        breaks.Clear();
+        LineBreaker.FindBreakOpportunities(text.AsSpan(), breaks);
 
         // Build cumulative advance map: xAtOffset[i] = total advance up to text offset i
-        float[] xAtOffset = BuildXAtOffsetMap(text, shaped.Glyphs, shaped.TotalAdvance);
+        ReadOnlySpan<float> xAtOffset = BuildXAtOffsetMap(text, shaped.Glyphs, shaped.TotalAdvance);
 
         // Break into lines
         var lines = BreakIntoLines(
@@ -778,9 +786,25 @@ public static class TextLayoutEngine
     /// xAtOffset[i] = the X position at the start of the character at index i.
     /// xAtOffset[text.Length] = total advance.
     /// </summary>
-    static float[] BuildXAtOffsetMap(string text, GlyphPosition[] glyphs, float totalAdvance)
+    /// <remarks>The map is valid until the next one is built on the same thread.</remarks>
+    static ReadOnlySpan<float> BuildXAtOffsetMap(string text, GlyphPosition[] glyphs, float totalAdvance)
     {
-        var xAt = new float[text.Length + 1];
+        int length = text.Length + 1;
+        if (length > LongestKeptOffsets)
+        {
+            return FillXAtOffsetMap(new float[length], text, glyphs, totalAdvance);
+        }
+
+        if (offsetScratch is null || offsetScratch.Length < length)
+        {
+            offsetScratch = new float[Math.Min(LongestKeptOffsets, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(length, 128)))];
+        }
+
+        return FillXAtOffsetMap(offsetScratch.AsSpan(0, length), text, glyphs, totalAdvance);
+    }
+
+    static ReadOnlySpan<float> FillXAtOffsetMap(Span<float> xAt, string text, GlyphPosition[] glyphs, float totalAdvance)
+    {
         int glyphIdx = 0;
 
         for (int offset = 0; offset <= text.Length; offset++)
@@ -824,13 +848,13 @@ public static class TextLayoutEngine
         string text,
         GlyphPosition[] glyphs,
         List<LineBreakOpportunity> breaks,
-        float[] xAtOffset,
+        ReadOnlySpan<float> xAtOffset,
         float maxWidth,
         float lineHeight,
         float baseline,
         float totalAdvance)
     {
-        var lines = new List<LayoutLine>();
+        var lines = new List<LayoutLine>(1);
 
         // No wrapping: single line
         if (float.IsPositiveInfinity(maxWidth))
@@ -850,14 +874,13 @@ public static class TextLayoutEngine
         float currentY = 0;
 
         // Append a sentinel at end of text if no break there
-        var allBreaks = new List<LineBreakOpportunity>(breaks);
-        bool hasEndBreak = allBreaks.Count > 0 && allBreaks[^1].Position == text.Length;
+        bool hasEndBreak = breaks.Count > 0 && breaks[^1].Position == text.Length;
         if (!hasEndBreak)
         {
-            allBreaks.Add(new LineBreakOpportunity(text.Length, false));
+            breaks.Add(new LineBreakOpportunity(text.Length, false));
         }
 
-        foreach (var brk in allBreaks)
+        foreach (var brk in breaks)
         {
             if (brk.IsMandatory)
             {
@@ -927,7 +950,7 @@ public static class TextLayoutEngine
         string text,
         GlyphPosition[] glyphs,
         List<LineBreakOpportunity> breaks,
-        float[] xAtOffset,
+        ReadOnlySpan<float> xAtOffset,
         float lineHeight,
         float baseline,
         float totalAdvance)
@@ -962,7 +985,7 @@ public static class TextLayoutEngine
         int textStart,
         int textEnd,
         float lineStartX,
-        float[] xAtOffset,
+        ReadOnlySpan<float> xAtOffset,
         float y,
         float lineHeight,
         float baseline,
@@ -971,24 +994,33 @@ public static class TextLayoutEngine
         // Gather glyphs belonging to this line, with X adjusted to line-relative coordinates.
         // Skip control characters (newlines, carriage returns) — they have no visual glyph
         // and would render as .notdef boxes.
-        var lineGlyphs = new List<GlyphPosition>();
-        foreach (var glyph in allGlyphs)
+        int glyphCount = 0;
+        foreach (ref readonly var glyph in allGlyphs.AsSpan())
         {
-            if (glyph.ClusterIndex >= textStart && glyph.ClusterIndex < textEnd)
+            if (IsInLine(glyph, text, textStart, textEnd))
             {
-                char ch = text[glyph.ClusterIndex];
-                if (char.IsControl(ch))
-                {
-                    continue;
-                }
+                glyphCount++;
+            }
+        }
 
-                lineGlyphs.Add(new GlyphPosition(
-                    glyph.GlyphId,
-                    glyph.X - lineStartX,
-                    glyph.Y,
-                    glyph.AdvanceWidth,
-                    glyph.ClusterIndex
-                ));
+        // Most texts are one line, whose glyphs are the shaped ones as they are. Those are shared
+        // with the cache of shaped texts, so nothing may change the glyphs of a line in place.
+        GlyphPosition[] lineGlyphs = allGlyphs;
+        if (glyphCount != allGlyphs.Length || lineStartX != 0)
+        {
+            lineGlyphs = new GlyphPosition[glyphCount];
+            int next = 0;
+            foreach (ref readonly var glyph in allGlyphs.AsSpan())
+            {
+                if (IsInLine(glyph, text, textStart, textEnd))
+                {
+                    lineGlyphs[next++] = new GlyphPosition(
+                        glyph.GlyphId,
+                        glyph.X - lineStartX,
+                        glyph.Y,
+                        glyph.AdvanceWidth,
+                        glyph.ClusterIndex);
+                }
             }
         }
 
@@ -1008,8 +1040,11 @@ public static class TextLayoutEngine
             textStart, textEnd - textStart,
             0, y,
             Math.Max(trimmedWidth, 0), Math.Max(width, 0), lineHeight, baseline,
-            lineGlyphs.ToArray());
+            lineGlyphs);
     }
+
+    static bool IsInLine(in GlyphPosition glyph, string text, int textStart, int textEnd) =>
+        glyph.ClusterIndex >= textStart && glyph.ClusterIndex < textEnd && !char.IsControl(text[glyph.ClusterIndex]);
 
     // ── Ellipsis truncation ─────────────────────────────────────────────
 
@@ -1017,7 +1052,7 @@ public static class TextLayoutEngine
         List<LayoutLine> lines,
         TextLayoutOptions options,
         HarfBuzzShaper shaper,
-        float[] xAtOffset,
+        ReadOnlySpan<float> xAtOffset,
         float lineHeight,
         float baseline)
     {
@@ -1083,12 +1118,22 @@ public static class TextLayoutEngine
         }
 
         // Build truncated glyph list
-        var truncatedGlyphs = new List<GlyphPosition>();
-        foreach (var glyph in targetLine.Glyphs)
+        int keptCount = 0;
+        foreach (ref readonly var glyph in targetLine.GlyphsArray.AsSpan())
         {
             if (glyph.ClusterIndex < truncateAt)
             {
-                truncatedGlyphs.Add(glyph);
+                keptCount++;
+            }
+        }
+
+        var truncatedGlyphs = new GlyphPosition[keptCount + ellipsisShaped.Glyphs.Length];
+        int next = 0;
+        foreach (ref readonly var glyph in targetLine.GlyphsArray.AsSpan())
+        {
+            if (glyph.ClusterIndex < truncateAt)
+            {
+                truncatedGlyphs[next++] = glyph;
             }
         }
 
@@ -1112,13 +1157,12 @@ public static class TextLayoutEngine
 
         foreach (var eg in ellipsisShaped.Glyphs)
         {
-            truncatedGlyphs.Add(new GlyphPosition(
+            truncatedGlyphs[next++] = new GlyphPosition(
                 eg.GlyphId,
                 ellipsisX + eg.X,
                 eg.Y,
                 eg.AdvanceWidth,
-                truncateAt
-            ));
+                truncateAt);
         }
 
         float newWidth = ellipsisX + ellipsisWidth;
@@ -1126,7 +1170,7 @@ public static class TextLayoutEngine
             textStart, truncateAt - textStart,
             targetLine.X, targetLine.Y,
             newWidth, newWidth, lineHeight, baseline,
-            truncatedGlyphs.ToArray());
+            truncatedGlyphs);
     }
 
     // ── Alignment ───────────────────────────────────────────────────────
@@ -1142,18 +1186,13 @@ public static class TextLayoutEngine
         for (int i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
-            var glyphs = (GlyphPosition[])line.Glyphs;
-            bool changed = false;
-            for (int g = 0; g < glyphs.Length; g++)
+            if (line.GlyphsArray.Length > 0)
             {
-                if (!glyphs[g].Rtl)
+                var glyphs = new GlyphPosition[line.GlyphsArray.Length];
+                for (int g = 0; g < glyphs.Length; g++)
                 {
-                    glyphs[g] = glyphs[g] with { Rtl = true };
-                    changed = true;
+                    glyphs[g] = line.GlyphsArray[g] with { Rtl = true };
                 }
-            }
-            if (changed)
-            {
                 lines[i] = new LayoutLine(
                     line.TextStart, line.TextLength,
                     line.X, line.Y,

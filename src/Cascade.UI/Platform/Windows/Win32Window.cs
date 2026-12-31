@@ -81,6 +81,9 @@ internal sealed class Win32Window : IDisposable
     internal Func<bool>? CloseRequested;
     internal Func<bool>? MinimizeRequested;
     internal Action<bool>? ActivationChanged;
+
+    /// <summary>The user is signed out or the computer shuts down, and the process ends when this returns.</summary>
+    internal Action? SessionEnding;
     internal Action? TaskbarCreated;
     internal Action? TaskbarButtonCreated;
     internal Action? SettingsChanged;
@@ -1363,6 +1366,22 @@ internal sealed class Win32Window : IDisposable
                 }
 
                 Win32.DestroyWindow(handle);
+                return 0;
+            }
+
+            case Win32.WM_QUERYENDSESSION:
+            {
+                // The user wants to shut down or sign out, and an app has no say in that.
+                return 1;
+            }
+
+            case Win32.WM_ENDSESSION:
+            {
+                // The process may be ended as soon as this returns; wParam is 0 when the shutdown was called off.
+                if (wParam != 0)
+                {
+                    SessionEnding?.Invoke();
+                }
                 return 0;
             }
 

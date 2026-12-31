@@ -24,7 +24,9 @@ internal static partial class Win32
     internal const uint WM_ENABLE           = 0x000A;
     internal const uint WM_PAINT            = 0x000F;
     internal const uint WM_CLOSE            = 0x0010;
+    internal const uint WM_QUERYENDSESSION  = 0x0011;
     internal const uint WM_QUIT             = 0x0012;
+    internal const uint WM_ENDSESSION       = 0x0016;
     internal const uint WM_ERASEBKGND       = 0x0014;
     internal const uint WM_SHOWWINDOW       = 0x0018;
     internal const uint WM_SYSCOLORCHANGE   = 0x0015;

@@ -20,6 +20,7 @@ public static class App
     internal static EtchBackendProvider? activeBackendProvider;
 
     private static readonly List<Func<Task>> shutdownHandlers = [];
+    private static readonly List<Action> sessionEndingHandlers = [];
     private static Action<string[]>? secondInstanceHandler;
     private static Action<Uri>? deepLinkHandler;
     private static Action<string[]>? filesDroppedHandler;
@@ -495,6 +496,7 @@ public static class App
             viewport: () => new Size(orchestrator.WindowWidth, orchestrator.WindowHeight)));
         AccessibilityTreeBuilder.SetPlatformBridge(accessibility);
         window.GetObjectRequested = accessibility.HandleGetObject;
+        window.SessionEnding = RunSessionEndingHandlers;
         var onDestroyed = window.Destroyed;
         window.Destroyed = () =>
         {
@@ -781,6 +783,37 @@ public static class App
     {
         shutdownHandlers.Add(handler);
     }
+
+    /// <summary>
+    /// Registers a handler to run on the UI thread when the user signs out or the computer shuts down
+    /// while the application runs. The system ends the process as soon as the handlers return, or after
+    /// about five seconds, and neither closes the window nor runs <see cref="OnShutdown"/>: save what must not be lost, and nothing else.
+    /// Only raised on Windows.
+    /// </summary>
+    /// <param name="handler">What to do before the process ends. It cannot wait for asynchronous work.</param>
+    public static void OnSessionEnding(Action handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        sessionEndingHandlers.Add(handler);
+    }
+
+    /// <summary>Runs every handler, also when one before it fails.</summary>
+#pragma warning disable CA1031 // Whatever is wrong with one handler, those after it have something to save too.
+    internal static void RunSessionEndingHandlers()
+    {
+        foreach (Action handler in sessionEndingHandlers.ToArray())
+        {
+            try
+            {
+                handler();
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.TraceError($"A handler of the end of the session failed: {exception}");
+            }
+        }
+    }
+#pragma warning restore CA1031
 
     /// <summary>
     /// Registers a handler invoked when a second instance of this application
